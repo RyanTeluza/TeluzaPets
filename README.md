@@ -99,7 +99,7 @@ The pet window is draggable and remembers its position. Click-through mode makes
 - **Rooms:** a meadow to start, then a cabin, a starship, an aquarium and a cherry grove to buy, each drawn behind your buddy on the pet screen.
 - **Jobs:** teens and grown-ups can take a shift (flyers, lemonade stand, cafe, bookshop, arcade) and earn coins while you are away, up to 8 hours a shift.
 - **The arcade:** *Snack Catch*, a 22 second mini game played right on the pet's screen. Catch cake and star candy for coins and happiness, dodge the coffee, and beat 25 points for a perfect bonus. A lucky raffle (25 coins, always a prize) is a click away.
-- **Day/night screen**, stars, particles, hearts, bubbles and synthesized chiptune beeps, plus a looping menu lullaby.
+- **Day/night screen**, stars, particles, hearts, bubbles and synthesized chiptune beeps, plus a cozy tune that plays on the pet screen from launch, whether you are petting or just watching, and keeps looping while the care center is open.
 - **Settings:** opacity, pet size, device size, always-on-top, click-through, tray icon, notifications, day/night, particles, stat bars, start with Windows, and **audio controls**: an effects on/off switch, separate Effects and Music sliders, preview buttons, Mute everything and Reset audio.
 - **Mod support** for foods, toys, care items and species.
 - **Its own mark:** the icon is the handheld itself - clear case, teal board, the buddy on the glass and the green power light on the chip. It is drawn by the app at 16-256 px for the taskbar, tray, Alt-Tab, the care-center header and the About tab.
@@ -115,12 +115,12 @@ Care center > **Settings > SOUND**:
 | --- | --- |
 | Sound effects | switches off every blip while keeping the music |
 | Effects slider | 0 - 100% for taps, chirps, coins and prompts |
-| Music slider | 0 - 100% for the menu lullaby; the tune restarts softly at the new level |
+| Music slider | 0 - 100% for the cozy tune (and the menu lullaby on the play menu); the tune restarts softly at the new level |
 | Preview effects / Preview music | hear the current level right away |
 | Mute everything | one switch for total silence |
 | Reset audio | back to the defaults (effects 75%, music 50%) |
 
-Every sound is normalised to about -2 dBFS, so the sliders are honest: 100% is as loud as the game gets. The lullaby loops forever on its own, and if anything ever interrupts it (a system sound, a device change) the game picks it back up within half a second.
+Every sound is normalised to about -2 dBFS, so the sliders are honest: 100% is as loud as the game gets. The cozy buddy tune starts with the pet screen and loops forever on its own, idle or not; if anything ever interrupts it (a system sound, a device change) the game picks it back up within half a second. It only goes quiet when you switch it off with the little **MUSIC** switch under the button row, mute everything, or power the case off, and it comes straight back when you do the opposite.
 
 ## Updates
 

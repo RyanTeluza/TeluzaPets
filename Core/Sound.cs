@@ -93,12 +93,19 @@ namespace TeluzaPets.Core
         /// <summary>Applies settings, restarting the tune if its level changed while it was playing.</summary>
         public static void Apply(Mix mix)
         {
-            bool wanted = _musicWanted;
             string id = _wantedId;
             _mix = mix.Clone();
             // the running loop is rebuilt at the new level; silence just leaves it stopped
             if (MusicPlaying) Silence();
-            if (wanted) StartMusic(id);
+            // unhooking the music is remembered and honoured; a plain mute only pauses it,
+            // so unmuting picks the very same tune back up instead of dropping to the menu lullaby
+            if (!_musicWanted) return;
+            if (_mix.Muted)
+            {
+                MusicPlaying = false;
+                return;
+            }
+            StartMusic(id);
         }
 
         /// <summary>Cuts the sound without forgetting which tune the player wanted.</summary>
@@ -147,6 +154,9 @@ namespace TeluzaPets.Core
 
         /// <summary>True when the buddy-screen tune is the one playing (or waiting to play).</summary>
         public static bool ScreenMusicWanted => _musicWanted && _wantedId == "screen-music";
+
+        /// <summary>Which loop the player wants: menu-music or screen-music.</summary>
+        public static string WantedId => _wantedId;
 
         /// <summary>The player asked for music, whatever the mixer currently says.</summary>
         private static bool _musicWanted;

@@ -418,8 +418,7 @@ namespace TeluzaPets
             if ((now - _lastHud).TotalMilliseconds > 400)
             {
                 UpdateHud();
-                if (_powered && !_welcomeShown && !Sound.ScreenMusicWanted) Sound.StartScreenMusic();
-                Sound.KeepMusicAlive();   // if anything cut the tune short, pick it back up
+                KeepMusicGoing();
                 _lastHud = now;
             }
 
@@ -592,7 +591,7 @@ namespace TeluzaPets
             else
             {
                 Sound.Play("tap", SoundOn);
-                Sound.StartMusic();
+                KeepMusicGoing();
                 PetCanvas.ShowMessage("♪ music on", 1.8);
             }
             RebuildTrayMenu();
@@ -620,8 +619,9 @@ namespace TeluzaPets
         public void AuditionMusic()
         {
             ApplyAudio();
+            if (!_powered) return;
             Sound.StopMusic();
-            Sound.StartMusic();
+            Sound.StartMusic(IsVisible ? "screen-music" : "menu-music");
         }
 
         public void ApplyWindowSettings()
@@ -1081,6 +1081,7 @@ namespace TeluzaPets
                 ShowPlayGate();
             }
 
+            StartScreenMusic();   // standby is silent, back on brings the tune around again
             return msg;
         }
 
@@ -1868,8 +1869,21 @@ namespace TeluzaPets
         /// <summary>The buddy screen has its own endless tune (only while the case is on and the welcome is closed).</summary>
         public void StartScreenMusic()
         {
-            if (!_powered || !_welcomeShown) Sound.StartMusic("menu-music", false);
-            else Sound.StartScreenMusic();
+            if (!_powered) { Sound.StopMusic(); return; }   // a switched-off machine is quiet
+            Sound.StartMusic(IsVisible ? "screen-music" : "menu-music");
+        }
+
+        /// <summary>
+        /// The cozy loop never stops while the case is on: it plays on the pet screen (even when idle),
+        /// behind the play menu, behind the care center, and whenever the buddy is parked in the tray.
+        /// Only powering off, or the music switch under the button row, stops it.
+        /// </summary>
+        private void KeepMusicGoing()
+        {
+            if (!_powered) return;
+            string wanted = IsVisible ? "screen-music" : "menu-music";
+            if (Sound.WantedId != wanted) Sound.StartMusic(wanted);
+            else Sound.KeepMusicAlive();                 // something cut it short: pick it back up
         }
 
         public void HideToTray()

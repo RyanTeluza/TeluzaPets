@@ -16,7 +16,7 @@ rem  This repository and its releases are public. Nothing else in the account
 rem  is touched: no other repo, gist or release is ever read or written.
 rem ============================================================================
 
-set REPO=Ryan-Teluza/TeluzaPets
+set REPO=RyanTeluza/TeluzaPets
 set ROOT=%~dp0
 set DOTNET=%LOCALAPPDATA%\Microsoft\dotnet\dotnet.exe
 if not exist "%DOTNET%" set DOTNET=dotnet

@@ -18,13 +18,7 @@ Built with WPF on .NET 6. No external packages, no browser engine, no installer 
 
 ![pet window](docs/screenshot-pet.png)
 
-The play menu, with the egg waiting inside:
-
-![play menu](docs/play-menu.png)
-
-The feed picker and the care center:
-
-![feed picker](docs/screenshot-picker.png)
+The care menu, and the buddies inside it:
 
 ![care center](docs/screenshot-menu.png)
 

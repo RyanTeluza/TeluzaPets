@@ -76,6 +76,22 @@ The pet window is draggable and remembers its position. Click-through mode makes
 - **Its own mark:** the icon is the handheld itself - clear case, teal board, the buddy on the glass and the green power light on the chip. It is drawn by the app at 16-256 px for the taskbar, tray, Alt-Tab, the care-center header and the About tab.
 - **Autosave** every 20 seconds, on every action, and on exit. The previous save is kept as a backup.
 
+## Updates
+
+The game keeps itself current from GitHub releases of `RyanTeluza/TeluzaPets`.
+
+**Friends:** care center → **About** → **Check for updates**. It downloads the release, swaps the files while the game is closed for a second and starts back up. Saves are never touched. When a new version is out, the game also mentions it once shortly after launch (Settings → Check for updates turns that off).
+
+**You, publishing a new version:**
+
+```bat
+publish.bat 1.1.1
+```
+
+That one command builds, stamps the version, commits, pushes to GitHub, and creates or replaces the release with `TeluzaPets-<version>.zip` and the `latest.json` pointer the game reads. Leave the version off to re-release the current one. The repository is created on the first run (`gh repo create`), so all it needs is [GitHub CLI](https://cli.github.com) signed in via `gh auth login`.
+
+The pointer lives at `releases/latest/download/latest.json`; override it with the `TELUZAPETS_UPDATE_URL` variable to test against a local copy.
+
 ## Saves
 
 `%APPDATA%\TeluzaPets\save.json`

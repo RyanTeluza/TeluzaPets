@@ -27,6 +27,11 @@ if errorlevel 1 goto no_gh
 gh auth status >nul 2>nul
 if errorlevel 1 goto no_login
 
+rem never pop up a credential window; gh is the login
+set GIT_TERMINAL_PROMPT=0
+set GIT_ASKPASS=echo
+if not defined GIT_CONFIG_PARAMETERS set GIT_CONFIG_PARAMETERS="credential.helper=!gh auth git-credential"
+
 rem ------------------------------------------------------------------ version
 powershell -NoProfile -ExecutionPolicy Bypass -File "%ROOT%csproj-version.ps1" -Project "%ROOT%TeluzaPets.csproj" > "%TEMP%\teluza-version.txt"
 set /p VER=<"%TEMP%\teluza-version.txt"

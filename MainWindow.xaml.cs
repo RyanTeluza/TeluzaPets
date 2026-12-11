@@ -371,7 +371,6 @@ namespace TeluzaPets
                 else if (args[i] == "--room" && i + 1 < args.Length) _demoRoom = args[++i];
                 else if (args[i] == "--shot-gate") _shotGate = true;
                 else if (args[i] == "--shot-title") _shotTitle = true;
-                else if (args[i] == "--shot-hatch") _shotHatch = true;
                 else if (args[i] == "--job") _demoJob = true;
             }
         }
@@ -383,7 +382,6 @@ namespace TeluzaPets
         private string? _demoRoom;
         private bool _shotGate;
         private bool _shotTitle;
-        private bool _shotHatch;
         private bool _demoJob;
 
         private static double AgeForStage(string? stage) => stage switch

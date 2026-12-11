@@ -125,6 +125,8 @@ namespace TeluzaPets.Core
             bool catchingUp = delta > 120 && !Asleep;
             double startHealth = Health;
             double startFullness = Fullness;
+            bool startHappy = Fullness > 50 && Joy > 50 && Hygiene > 50 && Energy > 20;
+            bool startDirtyOrLonely = Fullness < 15 || Hygiene < 15 || Joy < 10;
             bool wasSick = Sick;
             double skippedDamage = 0;
             double extraMistakes = 0;
@@ -166,13 +168,16 @@ namespace TeluzaPets.Core
             else if (starving) { Health -= 1.2 * m; if (catchingUp) skippedDamage += 1.2 * m; }
             else if (neglected) { Health -= 0.30 * m; if (catchingUp) skippedDamage += 0.30 * m; }
             else if (Fullness > 50 && Joy > 50 && Hygiene > 50 && Energy > 20) Health += 0.06 * m;
+            // a tick that stands in for many missed ones still has to pay a little for being skimpily fed
+            else if (m > 5) Health -= Math.Min(0.20, 0.004 * m);
 
             Clamp();
 
             if (catchingUp && skippedDamage > 0)
             {
                 // they were alone for a long time: one tick of damage is not their whole story
-                Health = CatchUpHealth(startHealth, startFullness, delta / 60.0, wasSick ? 1 : 0);
+                Health = CatchUpHealth(startHealth, startFullness, delta / 60.0, wasSick ? 1 : 0,
+                    startDirtyOrLonely, startHappy);
                 // the careless hours still count against them
                 if (Health <= 0) extraMistakes += Math.Max(1, Math.Floor((delta / 60.0) / 60.0));
             }
@@ -251,13 +256,24 @@ namespace TeluzaPets.Core
         /// sits at zero food chipping away at their health. This walks that timeline so a weekend
         /// away reads the same as leaving the machine on for a weekend.
         /// </summary>
-        private static double CatchUpHealth(double startHealth, double startFullness, double minutes, double sick)
+        private static double CatchUpHealth(double startHealth, double startFullness, double minutes, int sick,
+            bool dirtyOrLonely, bool happy)
         {
             if (minutes <= 0) return startHealth;
             // while there is still food the buddy holds on at the neglected rate
             double foodMinutes = Math.Max(0, startFullness) / 0.34;
-            double neglected = Math.Min(minutes, foodMinutes) * 0.30;
+            double neglected;
             double afterMinutes = Math.Max(0, minutes - foodMinutes);
+
+            if (happy) neglected = 0;                       // everything was in order: they just got lonely for the machine
+            else if (dirtyOrLonely)
+            {
+                // a full bowl does not make up for a filthy room or a broken heart: it hurts the
+                // whole time they were alone, not only once the food ran out
+                neglected = minutes * 0.30;
+                afterMinutes = 0;
+            }
+            else neglected = Math.Min(minutes, foodMinutes) * 0.30;
 
             // once starving, health only holds while they are asleep (a nap is not a meal, so it is
             // counted as awake effort too - one gentle rule is easier to understand than two)

@@ -88,10 +88,10 @@ namespace TeluzaPets.UI
 
             // the name, in big friendly letters (the LCD is a short, wide strip: keep rows compact)
             double titleSize = Math.Min(w * 0.085, 19);
-            var title = Title("T E L U Z A", titleSize, Color.FromRgb(0xDC, 0xFF, 0xEE));
+            var title = Title("T E L U Z A S   P E T", titleSize, Color.FromRgb(0xDC, 0xFF, 0xEE));
             dc.DrawText(title, new Point(w / 2 - title.Width / 2, 6));
-            var sub = Title("P E T S", Math.Min(w * 0.05, 12), Color.FromRgb(0x7B, 0xD3, 0xA8));
-            dc.DrawText(sub, new Point(w / 2 - sub.Width / 2, 5 + titleSize * 1.2));
+            var sub = Title("S I M U L A T O R", Math.Min(w * 0.046, 11), Color.FromRgb(0x7B, 0xD3, 0xA8));
+            dc.DrawText(sub, new Point(w / 2 - sub.Width / 2, 5 + titleSize * 1.25));
 
             // the call to action, pulsing like a real console title screen
             {
@@ -102,7 +102,7 @@ namespace TeluzaPets.UI
                     Math.Min(w * 0.048, 12), brush, 1.0);
                 dc.DrawText(text, new Point(w / 2 - text.Width / 2, h * 0.765 - text.Height / 2));
 
-                var hint = new FormattedText("C · care center    ·    a random egg is waiting",
+                var hint = new FormattedText("C · care menu    ·    a random egg is waiting",
                     CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
                     new Typeface("Segoe UI"), Math.Min(w * 0.032, 8),
                     new SolidColorBrush(Color.FromArgb(150, 0xBF, 0xF6, 0xDD)), 1.0);

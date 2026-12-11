@@ -11,9 +11,12 @@ rem          publish.bat 1.1.1     bump to a new version and release it
 rem          publish.bat           release the version already in the project
 rem
 rem  Needs:  GitHub CLI signed in  -  run  gh auth login  once.
+rem
+rem  This repository and its releases are public. Nothing else in the account
+rem  is touched: no other repo, gist or release is ever read or written.
 rem ============================================================================
 
-set REPO=RyanTeluza/TeluzaPets
+set REPO=Ryan-Teluza/TeluzaPets
 set ROOT=%~dp0
 set DOTNET=%LOCALAPPDATA%\Microsoft\dotnet\dotnet.exe
 if not exist "%DOTNET%" set DOTNET=dotnet

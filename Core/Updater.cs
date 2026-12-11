@@ -29,7 +29,7 @@ namespace TeluzaPets.Core
     {
         /// <summary>Set this once the release is hosted; overridable with the TELUZAPETS_UPDATE_URL variable.</summary>
         public const string DefaultManifestUrl =
-            "https://github.com/RyanTeluza/TeluzaPets/releases/latest/download/latest.json";
+            "https://github.com/Ryan-Teluza/TeluzaPets/releases/latest/download/latest.json";
 
         public static string ManifestUrl
         {

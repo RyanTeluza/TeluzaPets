@@ -73,6 +73,7 @@ namespace TeluzaPets
         {
             InitializeComponent();
             ParseArgs();
+            PetCanvas.Hatched += OnEggHatched;
 
             if (_demo || _selfTest)
             {
@@ -211,7 +212,7 @@ namespace TeluzaPets
             HideOverlays();
             _gateOpen = true;
             _timer.Stop();
-            StartScreenMusic();
+            StartTitleMusic();
 
             // the A button on the glass starts it; C opens the care center, which is its own thing
             if (_screenMenu == null)
@@ -287,6 +288,29 @@ namespace TeluzaPets
             return (species, variant);
         }
 
+        /// <summary>
+        /// The egg is done: the buddy is born on the glass the moment the animation cracks it open,
+        /// so the room never shows a stubborn egg that already hatched on screen.
+        /// </summary>
+        private void OnEggHatched()
+        {
+            if (!Pet.IsEgg || Pet.Dead) return;
+            Pet.AgeSeconds = Math.Max(Pet.AgeSeconds, (long)GameData.EggSeconds + 1);
+            Pet.LastTickUnix = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            Pet.Hatches++;
+            Pet.Clamp();
+            _lastStage = Pet.StageId;
+            PetCanvas.ResetForNewPet();
+            PetCanvas.Rebind();
+            CheckAchievements();
+            UpdateHud();
+            RebuildTrayMenu();
+            _menu?.RefreshAll();
+            Sound.Play("achieve", SoundOn);
+            PetCanvas.ShowMessage("Hello! I'm " + Pet.Name + " ♥", 4.5);
+            SaveNow();
+        }
+
         /// <summary>A friendly default name for a fresh buddy.</summary>
         public string SuggestName(string speciesId)
         {
@@ -341,6 +365,7 @@ namespace TeluzaPets
                 else if (args[i] == "--room" && i + 1 < args.Length) _demoRoom = args[++i];
                 else if (args[i] == "--shot-gate") _shotGate = true;
                 else if (args[i] == "--shot-title") _shotTitle = true;
+                else if (args[i] == "--shot-after") _shotAfter = true;
                 else if (args[i] == "--job") _demoJob = true;
             }
         }
@@ -352,6 +377,7 @@ namespace TeluzaPets
         private string? _demoRoom;
         private bool _shotGate;
         private bool _shotTitle;
+        private bool _shotAfter;
         private bool _demoJob;
 
         private static double AgeForStage(string? stage) => stage switch
@@ -922,6 +948,7 @@ namespace TeluzaPets
 
             if (e.ClickCount == 2)
             {
+                if (_gateOpen) return;      // the care center is C while on the title screen
                 OpenMenu("Status");
                 return;
             }
@@ -974,8 +1001,9 @@ namespace TeluzaPets
                 SaveWindowPosition();
                 SaveNow();
             }
-            else if (release && (DateTime.Now - _dragStarted).TotalMilliseconds < 600)
+            else if (release && !_gateOpen && (DateTime.Now - _dragStarted).TotalMilliseconds < 600)
             {
+                // the title screen takes no pettings: nothing on it is the buddy, only A starts the run
                 var p = e.GetPosition(PetCanvas);
                 if (p.X >= 0 && p.Y >= 0 && p.X <= PetCanvas.ActualWidth && p.Y <= PetCanvas.ActualHeight)
                 {
@@ -986,6 +1014,7 @@ namespace TeluzaPets
 
         public void PetThePet()
         {
+            if (_gateOpen) return;      // nothing on the title screen is the buddy: only A starts the run
             if (!_powered) { PetCanvas.ShowMessage("zzZ... it's powered off.", 2.5); return; }
             if (Pet.Dead) { PetCanvas.ShowMessage(Pet.Name + " \u00B7 " + Pet.Epitaph, 5); return; }
             var now = DateTime.Now;
@@ -1999,6 +2028,13 @@ namespace TeluzaPets
             StartScreenMusic();
         }
 
+        /// <summary>The title screen has its own tune, a shade more welcome than the room's.</summary>
+        public void StartTitleMusic()
+        {
+            if (!_powered) { Sound.StopMusic(); return; }
+            Sound.StartMusic("title-music");
+        }
+
         /// <summary>The buddy screen has its own endless tune (only while the case is on and the welcome is closed).</summary>
         public void StartScreenMusic()
         {
@@ -2014,7 +2050,7 @@ namespace TeluzaPets
         private void KeepMusicGoing()
         {
             if (!_powered) return;
-            string wanted = IsVisible ? "screen-music" : "menu-music";
+            string wanted = _gateOpen ? "title-music" : IsVisible ? "screen-music" : "menu-music";
             if (Sound.WantedId != wanted) Sound.StartMusic(wanted);
             else Sound.KeepMusicAlive();                 // something cut it short: pick it back up
         }
@@ -2149,11 +2185,18 @@ namespace TeluzaPets
         private async void RunSelfTest()
         {
             var results = new List<string>();
+            var blocked = new List<string>();      // a real failure: the run cannot report OK
 
             void Step(string name, Func<string> action)
             {
                 try { results.Add(name + ": " + action()); }
                 catch (Exception ex) { results.Add(name + " EX: " + ex.Message); }
+            }
+
+            void Check(string what, bool ok, string detail)
+            {
+                if (!ok) blocked.Add(what);
+                results.Add((ok ? "  ok   " : "  FAIL ") + what + "  [" + detail + "]");
             }
 
             try
@@ -2286,9 +2329,30 @@ namespace TeluzaPets
                     return OnMainMenu && Graves.Count == 0 && Bank == 0 ? "ok" : "menu=" + OnMainMenu + " graves=" + Graves.Count + " bank=" + Bank;
                 });
 
+                // the title screen must ignore the glass entirely: no pettings, no coins, no joy
+                ShowMainMenu();
+                Pet.Coins = 100; Pet.Pettings = 0; Pet.Joy = 50;
+                for (int i = 0; i < 12; i++) PetThePet();
+                Step("title ignores clicks", () => "petting sound x12 -> pettings=" + Pet.Pettings +
+                    " coins=" + Pet.Coins + " joy=" + Pet.Joy.ToString("0") +
+                    " (pettings must stay 0)");
+                Check("title takes no pettings", Pet.Pettings == 0 && Pet.Coins == 100 && Math.Abs(Pet.Joy - 50) < 0.01,
+                    "pettings=" + Pet.Pettings + " coins=" + Pet.Coins + " joy=" + Pet.Joy.ToString("0"));
+
+                // the tune is wanted, survives being cut short, and the title has its own
+                StartTitleMusic();
+                string wanted0 = Sound.WantedId;
+                Sound.StopAll();                            // something cut it short
+                KeepMusicGoing();                           // the frame loop picks it back up
+                Step("title tune", () => "wanted=" + wanted0 + " after a cut -> " + Sound.WantedId +
+                    "/playing=" + Sound.MusicPlaying);
+                Check("title has a tune that comes back", wanted0 == "title-music" && Sound.WantedId == "title-music",
+                    wanted0 + " -> " + Sound.WantedId);
+
                 results.Add("end coins=" + Pet.Coins + " stage=" + Pet.StageId +
                             " sick=" + Pet.Sick + " asleep=" + Pet.Asleep);
-                results.Add("SELFTEST OK");
+                results.Add(blocked.Count == 0 ? "SELFTEST OK"
+                    : "SELFTEST " + blocked.Count + " BLOCKING FAILURES: " + string.Join("; ", blocked));
             }
             catch (Exception ex)
             {
@@ -2516,6 +2580,26 @@ namespace TeluzaPets
                         await Task.Delay(500);
                     }
                     catch (Exception ex) { SaveManager.Log("arcade shot failed: " + ex); }
+                }
+
+                if (_shotAfter)
+                {
+                    // press A, watch the egg hatch, then photograph the room that follows
+                    string dir2 = Path.GetDirectoryName(_shotPath) ?? ".";
+                    string base2 = Path.GetFileNameWithoutExtension(_shotPath);
+                    CaptureTo(Path.Combine(dir2, base2 + "-0-title.png"));
+                    StartFromMenu();
+                    await Task.Delay(1500);
+                    CaptureTo(Path.Combine(dir2, base2 + "-1-hatching.png"));
+                    await Task.Delay(2600);
+                    CaptureTo(Path.Combine(dir2, base2 + "-2-room.png"));
+                    SaveManager.Log("after-hatch stage=" + Pet.StageId + " age=" + Pet.AgeSeconds +
+                                    " hatches=" + Pet.Hatches + " isEgg=" + Pet.IsEgg);
+                    await Task.Delay(1500);
+                    CaptureTo(Path.Combine(dir2, base2 + "-3-later.png"));
+                    _suppressSave = true;
+                    System.Windows.Application.Current.Shutdown();
+                    return;
                 }
 
                 if (_shotTitle)

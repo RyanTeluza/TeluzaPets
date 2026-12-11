@@ -127,6 +127,8 @@ namespace TeluzaPets.UI
 
         private double _hatchLeft;
 
+        /// <summary>Raised the moment the hatch animation finishes, so the buddy can be born on cue.</summary>
+        public event Action? Hatched;
 
         /// <summary>A hatch in progress on the glass: the egg wobbles, cracks, and the buddy steps out.</summary>
         public bool Hatching => _hatchLeft > 0;
@@ -175,6 +177,7 @@ namespace TeluzaPets.UI
                 if (_hatchLeft == 0 && before > 0)
                 {
                     Sparkle("#8CFFC9", 12);
+                    Hatched?.Invoke();
                 }
                 InvalidateVisual();
             }

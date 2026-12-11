@@ -148,7 +148,7 @@ namespace TeluzaPets.Core
             StartMusic(_wantedId);
         }
 
-        /// <summary>Which loop is playing: the welcome lullaby or the buddy-screen tune.</summary>
+        /// <summary>Which loop is playing: the welcome lullaby, the title screen, or the buddy screen.</summary>
         private static string _wantedId = "menu-music";
 
         /// <summary>Starts the tune that belongs to the buddy screen (a no-op if it already is).</summary>
@@ -176,7 +176,7 @@ namespace TeluzaPets.Core
 
             _musicWanted = true;
             _wantedId = id;
-            double gain = id == "screen-music" ? ScreenGain : MusicGain;
+            double gain = id == "screen-music" || id == "title-music" ? ScreenGain : MusicGain;
             if (gain <= 0.001) return;
             try
             {
@@ -197,7 +197,9 @@ namespace TeluzaPets.Core
         public static void StopAll()
         {
             MusicPlaying = false;
-            _musicWanted = false;
+            // _musicWanted is left alone on purpose: it records that the player asked for music,
+            // not that a buffer is currently running, so the frame loop can pick the tune back up
+            // after anything that cut it short (a system sound, a device change).
             GC.KeepAlive(_musicWav);
             _musicWav = null;
             try { PlaySoundNative(IntPtr.Zero, IntPtr.Zero, SndPurge); }
@@ -226,6 +228,12 @@ namespace TeluzaPets.Core
             if (id == "screen-music")
             {
                 var tune = Build(ScreenTune(), level);
+                Cache[key] = tune;
+                return tune;
+            }
+            if (id == "title-music")
+            {
+                var tune = Build(TitleTune(), level);
                 Cache[key] = tune;
                 return tune;
             }
@@ -309,6 +317,64 @@ namespace TeluzaPets.Core
                     Amp = 0.9,
                     Decay = 1.6,
                     Vibrato = 0.2
+                });
+            }
+
+            return list;
+        }
+
+        private static readonly int[] TitleBass = { 45, 41, 43, 40 };   // A2 F2 G2 E2
+
+        /// <summary>
+        /// The title-screen tune: the room's lullaby at half speed, so coming back to the machine
+        /// feels like settling in rather than starting work.
+        /// </summary>
+        private static List<MsSample> TitleTune()
+        {
+            const double beat = 60000.0 / 76.0;
+            var list = new List<MsSample>();
+
+            for (int i = 0; i < ScreenMelody.Length; i++)
+            {
+                // one note per beat, and the phrase's last note is left to ring out
+                double start = i * beat;
+                bool last = i % 4 == 3;
+                list.Add(new MsSample
+                {
+                    Start = (long)(start * SampleRate / 1000.0),
+                    Length = (int)(beat * (last ? 0.9 : 0.55) * SampleRate / 1000.0),
+                    Freq = Midi(ScreenMelody[i]),
+                    Amp = last ? 1.1 : 0.85,
+                    Decay = 3.6,
+                    Vibrato = 0.8,
+                    Bend = 1.02
+                });
+
+                // a quiet bell on the down beat of each phrase
+                if (i % 4 == 0)
+                {
+                    list.Add(new MsSample
+                    {
+                        Start = (long)(start * SampleRate / 1000.0),
+                        Length = (int)(beat * 2.0 * SampleRate / 1000.0),
+                        Freq = Midi(ScreenMelody[i] + 12),
+                        Amp = 0.22,
+                        Decay = 2.6,
+                        Bell = true
+                    });
+                }
+            }
+
+            for (int bar = 0; bar < TitleBass.Length; bar++)
+            {
+                list.Add(new MsSample
+                {
+                    Start = (long)(bar * beat * 4 * SampleRate / 1000.0),
+                    Length = (int)(beat * 3.9 * SampleRate / 1000.0),
+                    Freq = Midi(TitleBass[bar]),
+                    Amp = 0.95,
+                    Decay = 1.4,
+                    Vibrato = 0.15
                 });
             }
 

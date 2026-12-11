@@ -4,7 +4,7 @@
 
 A handheld-pet style desktop companion for Windows. It lives in a small device window with a clear case, so the circuit board and chip show through while your buddy lives on the LCD. It hatches from an egg, grows through baby and child stages into adulthood, and keeps living while the app is closed (in the tray).
 
-Every launch opens with a little welcome screen that cracks open a random egg: name your buddy, start the game and hear the menu lullaby.
+Every launch opens with a little welcome screen that cracks open a random egg: name your buddy, pick the egg, start the game and hear the menu lullaby. The egg on screen is the buddy that hatches, so your first pet is always a surprise. Closing the screen without starting keeps the buddy you already have; **Reset progress** in Settings reopens it with a brand new random egg.
 
 Built with WPF on .NET 6. No external packages, no browser engine, no installer required.
 
@@ -16,7 +16,7 @@ The feed picker and the care center:
 
 ![care center](docs/screenshot-menu.png)
 
-The welcome screen picks your first egg at random:
+The welcome screen greets you on every launch and picks your egg at random:
 
 ![welcome screen](docs/welcome.png)
 
@@ -117,6 +117,8 @@ Care center > **Settings > SOUND**:
 | Preview effects / Preview music | hear the current level right away |
 | Mute everything | one switch for total silence |
 | Reset audio | back to the defaults (effects 75%, music 50%) |
+
+Every sound is normalised to about -2 dBFS, so the sliders are honest: 100% is as loud as the game gets. The lullaby loops forever on its own, and if anything ever interrupts it (a system sound, a device change) the game picks it back up within half a second.
 
 ## Updates
 

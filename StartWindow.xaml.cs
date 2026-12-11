@@ -75,10 +75,14 @@ namespace TeluzaPets
             var (species, variant) = _owner.RollStartingBuddy();
             var pet = new PetState { Species = species, Variant = variant, AgeSeconds = 0 };
             EggView.Bind(pet, _owner.Settings);
+            _shown = (species, variant);   // the egg on screen is the one that hatches
             _roll++;
             HintText.Text = _roll == 52 ? "the egg is humming to itself..." : "the egg is warm, and something inside is awake";
             return (species, variant);
         }
+
+        /// <summary>The buddy waiting in the egg on screen.</summary>
+        private (string Species, string Variant)? _shown;
 
         private void CenterOnOwner()
         {
@@ -102,7 +106,7 @@ namespace TeluzaPets
             _owner.Settings.PlayerName = name.Length > 14 ? name[..14] : name;
             _owner.Settings.Started = true;
 
-            var (species, variant) = _owner.RollStartingBuddy();
+            var (species, variant) = _shown ?? _owner.RollStartingBuddy();
             string petName = _owner.SuggestName(species);
             StopMusic();
 
@@ -116,6 +120,16 @@ namespace TeluzaPets
             _owner.SaveNow();
             _owner.RefreshEverything();
             Close();
+        }
+
+        /// <summary>Closed without starting: the buddy you already have stays exactly as it was.</summary>
+        public void KeepCurrentPet()
+        {
+            _owner.Settings.Started = true;
+            _owner.Settings.PlayerName = string.IsNullOrWhiteSpace(_owner.Settings.PlayerName)
+                ? (NameBox.Text ?? "").Trim() : _owner.Settings.PlayerName;
+            StopMusic();
+            _owner.ApplyAudio();
         }
 
         private void OnRerollClick(object sender, RoutedEventArgs e)

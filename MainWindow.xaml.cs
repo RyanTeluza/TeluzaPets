@@ -148,13 +148,14 @@ namespace TeluzaPets
                 }
 
 
+
                 if (_shotPath != null) RunScreenshot();
                 else if (_shotWelcome) ShowWelcomeCapture();
                 else if (!_demo) _ = CheckForUpdatesQuietlyAsync();
             };
 
-            // the welcome screen plays a little tune, so the pet stays quiet until it is done
-            if (!_demo && !_selfTest && !_started)
+            // the welcome screen greets you on every launch: pick the egg, name the buddy, hear the tune
+            if (!_demo && !_selfTest && _shotPath == null && !_shotWelcome)
             {
                 _timer.Stop();
                 Loaded += (_, __) => ShowWelcome();
@@ -169,10 +170,12 @@ namespace TeluzaPets
         {
             if (_welcomeShown) return;
             _welcomeShown = true;
+            _menu?.Close();
             var start = new StartWindow(this);
             start.Closed += (_, __) =>
             {
-                if (!start.Started) start.StartGame();
+                // closing the screen any other way keeps the buddy you already have
+                if (!start.Started) start.KeepCurrentPet();
                 _started = true;
                 PetCanvas.Rebind();
                 _lastFrame = DateTime.Now;
@@ -183,6 +186,7 @@ namespace TeluzaPets
                 _menu?.RefreshAll();
             };
             start.ShowDialog();
+            _welcomeShown = false;   // a reset can open it again later
         }
 
         /// <summary>A random buddy for the egg. Every species is equally likely, so is every colourway.</summary>
@@ -325,6 +329,7 @@ namespace TeluzaPets
             if ((now - _lastHud).TotalMilliseconds > 400)
             {
                 UpdateHud();
+                Sound.KeepMusicAlive();   // if anything cut the tune short, pick it back up
                 _lastHud = now;
             }
 
@@ -485,7 +490,7 @@ namespace TeluzaPets
         public void AuditionEffects()
         {
             ApplyAudio();
-            Sound.Play("achieve", true);
+            Sound.Play("pet", true);   // a short chirp, so the level is easy to judge
         }
 
         public void AuditionMusic()
@@ -1110,9 +1115,26 @@ namespace TeluzaPets
             AfterAction();
         }
 
+        /// <summary>Wipes the buddy and opens the welcome screen, so a brand new random egg is waiting there.</summary>
         public void ResetProgress()
         {
-            NewPet(Pet.Name, Pet.Species);
+            _save.Pet = new PetState
+            {
+                Name = "Egg",
+                BornUnix = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+                LastTickUnix = DateTimeOffset.UtcNow.ToUnixTimeSeconds()
+            };
+            SeedStarter(_save.Pet);
+            _save.Pet.Coins = 30;
+
+            PetCanvas.Bind(Pet, Settings);
+            PetCanvas.ResetForNewPet();
+            _lastStage = Pet.StageId;
+            AfterAction();
+
+            // 1.0.0 saves already passed the welcome screen once, so Started alone no longer gates it
+            _timer.Stop();
+            ShowWelcome();
         }
 
         public void ShowToast(string text) => PetCanvas.ShowMessage(text, 3);

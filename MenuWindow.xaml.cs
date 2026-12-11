@@ -704,8 +704,8 @@ namespace TeluzaPets
                     "Reset progress", MessageBoxButton.YesNo, MessageBoxImage.Warning);
                 if (answer == MessageBoxResult.Yes)
                 {
+                    Close();               // the welcome screen opens over the pet, not behind this window
                     _owner.ResetProgress();
-                    RefreshAll();
                 }
             }, danger: true);
             reset.Margin = new Thickness(0, 8, 0, 0);

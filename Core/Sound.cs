@@ -12,7 +12,9 @@ namespace TeluzaPets.Core
     /// </summary>
     public static class Sound
     {
-        [DllImport("winmm.dll", EntryPoint = "PlaySound", CharSet = CharSet.Unicode)]
+        // winmm has no "PlaySound" export, only the A and W flavours, so the import must name one.
+        // PlaySoundA + SND_MEMORY = a PCM WAV held in memory, which is exactly what Build() writes.
+        [DllImport("winmm.dll", EntryPoint = "PlaySoundA", CharSet = CharSet.Ansi, ExactSpelling = true)]
         private static extern bool PlaySoundNative(IntPtr data, IntPtr module, uint flags);
 
         private const uint SndAsync = 0x0001;
@@ -21,6 +23,9 @@ namespace TeluzaPets.Core
         private const uint SndLoop = 0x0008;
         private const uint SndPurge = 0x0040;
         private const int SampleRate = 44100;
+
+        /// <summary>Peak sample value of a fully turned up sound (about -2 dBFS).</summary>
+        private const double SoundsReal = 0.8;
 
         private static readonly Dictionary<string, (double F, double Ms)[]> Notes = new()
         {
@@ -49,6 +54,9 @@ namespace TeluzaPets.Core
         private static readonly HashSet<string> Plain = new() { "error", "lose" };
 
         private static readonly Dictionary<string, byte[]> Cache = new();
+
+        /// <summary>The buffer PlaySound is using right now. Held here so it can never be collected.</summary>
+        private static byte[]? _playing;
 
         // PlaySound reads these buffers straight from memory, so they must stay pinned while playing
         private static byte[]? _musicWav;   // looped tune, held for the whole session
@@ -84,9 +92,10 @@ namespace TeluzaPets.Core
         {
             bool musicWasPlaying = MusicPlaying;
             _mix = mix.Clone();
-            if (!musicWasPlaying) return;
-            StopMusic();
-            if (MusicGain > 0.001) StartMusic();
+            bool wanted = _musicWanted;
+            if (musicWasPlaying) StopMusic();
+            // the tune restarts at the new level, and stays restarted, unless it was switched off
+            if (wanted && MusicGain > 0.001) StartMusic();
         }
 
         /// <summary>Auditions the current effects level.</summary>
@@ -101,11 +110,24 @@ namespace TeluzaPets.Core
                 if (wav == null) return;
                 // 0 volume means silence; skip it so a muted game makes no noise at all
                 if (EffectsGain <= 0.001) return;
-                _effectsWav = wav;   // keep it pinned until the sound ends
-                PlaySoundNative(Marshal.UnsafeAddrOfPinnedArrayElement(wav, 0), IntPtr.Zero, SndAsync | SndNoDefault);
+                _effectsWav = wav;   // held, so the buffer outlives the call
+                _playing = wav;
+                PlaySoundNative(Marshal.UnsafeAddrOfPinnedArrayElement(wav, 0), IntPtr.Zero, SndMemory | SndAsync | SndNoDefault);
             }
             catch { /* never let audio break the pet */ }
         }
+
+        /// <summary>Keeps the lullaby going: called from the frame loop twice a second, so it restarts if
+        /// anything ever cut it short (a system sound, a device change) instead of going quiet for good.</summary>
+        public static void KeepMusicAlive()
+        {
+            if (!_musicWanted) return;
+            if (MusicPlaying) return;
+            StartMusic();
+        }
+
+        /// <summary>The player asked for music, whatever the mixer currently says.</summary>
+        private static bool _musicWanted;
 
         /// <summary>Plays the welcome tune on repeat until it is stopped.</summary>
         public static void StartMusic(bool enabled = true)
@@ -113,16 +135,18 @@ namespace TeluzaPets.Core
             if (!enabled) return;
             if (MusicPlaying) return;
             if (MusicGain <= 0.001) return;
+            _musicWanted = true;
             try
             {
                 var wav = Wave("menu-music", MusicGain);
                 if (wav == null) return;
                 MusicPlaying = true;
-                // Publish the looping buffer. MEMORY must not be combined with LOOP for a buffer that
-                // lives past this call, so the wave is held in a pinned field for the whole app.
+                // SND_MEMORY together with SND_LOOP plays the buffer on repeat for the whole session,
+                // so the wave is kept in a field (never collected) until StopMusic purges it.
                 _musicWav = wav;
+                _playing = wav;
                 IntPtr waveStart = Marshal.UnsafeAddrOfPinnedArrayElement(wav, 0);
-                PlaySoundNative(waveStart, IntPtr.Zero, SndAsync | SndLoop | SndNoDefault);
+                PlaySoundNative(waveStart, IntPtr.Zero, SndMemory | SndAsync | SndLoop | SndNoDefault);
             }
             catch { }
         }
@@ -131,6 +155,7 @@ namespace TeluzaPets.Core
         public static void StopAll()
         {
             MusicPlaying = false;
+            _musicWanted = false;
             GC.KeepAlive(_musicWav);
             _musicWav = null;
             try { PlaySoundNative(IntPtr.Zero, IntPtr.Zero, SndPurge); }
@@ -197,7 +222,7 @@ namespace TeluzaPets.Core
                     Start = (long)(start * SampleRate / 1000.0),
                     Length = (int)((beat * (last ? 0.62 : 0.42)) * SampleRate / 1000.0),
                     Freq = Midi(Melody[i]),
-                    Amp = last ? 0.24 : 0.20,
+                    Amp = last ? 1.2 : 1.0,   // relative only, the tune is normalised as a whole
                     Decay = 5.2,
                     Vibrato = 0.5,
                     Bend = 1.0
@@ -210,7 +235,7 @@ namespace TeluzaPets.Core
                         Start = (long)(start * SampleRate / 1000.0),
                         Length = (int)(beat * 1.6 * SampleRate / 1000.0),
                         Freq = Midi(Melody[i] + 12),
-                        Amp = 0.07,
+                        Amp = 0.35,
                         Decay = 2.6,
                         Bell = true
                     });
@@ -225,7 +250,7 @@ namespace TeluzaPets.Core
                     Start = (long)(bar * beat * 4 * SampleRate / 1000.0),
                     Length = (int)(beat * 3.6 * SampleRate / 1000.0),
                     Freq = Midi(Bass[bar]),
-                    Amp = 0.16,
+                    Amp = 0.8,
                     Decay = 1.5,
                     Vibrato = 0.2
                 });
@@ -247,7 +272,7 @@ namespace TeluzaPets.Core
                     Start = at,
                     Length = (int)(ms * SampleRate / 1000.0),
                     Freq = freq,
-                    Amp = 0.30,
+                    Amp = 1.0,        // relative only: every wave is normalised to its own peak
                     Decay = cute ? 3.4 : 0.2,
                     Vibrato = cute ? 0.55 : 0,
                     Bend = cute ? 1.035 : 1.0
@@ -296,9 +321,11 @@ namespace TeluzaPets.Core
                 prev = mix[i];
             }
 
+            // normalise so the sound is as loud as it can be without clipping: a soft blip and the
+            // lullaby both reach this level, then the slider scales it.
             double peak = 0;
             foreach (var v in mix) peak = Math.Max(peak, Math.Abs(v));
-            double gain = peak > 0 ? Math.Min(1.0, 0.62 / peak) : 0;
+            double gain = peak > 0 ? SoundsReal / peak : 0;
             gain *= Math.Clamp(level, 0, 1);
 
             using var msOut = new MemoryStream();

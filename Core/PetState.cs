@@ -95,7 +95,8 @@ namespace TeluzaPets.Core
             Joy -= 0.26 * m * slow;
             Hygiene -= 0.14 * m * slow;
 
-            if (Asleep) Energy += 0.90 * m;
+            // a nap refills fast enough to watch (about 13 minutes from empty to full)
+            if (Asleep) Energy += 7.5 * m;
             else Energy -= 0.30 * m;
 
             bool neglected = Fullness < 15 || Hygiene < 15 || Joy < 10;

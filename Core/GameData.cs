@@ -69,9 +69,9 @@ namespace TeluzaPets.Core
             AddSpecies("neko", "Neko", "A warm little cat with a curl in its tail.",
                 "#FFC49B", "#E08D5F", "#FFF0E0", "#FF8FA3", "cat", "curl");
             AddSpecies("usagi", "Usagi", "A lavender bunny that bounces when happy.",
-                "#D8C7FF", "#A98BE8", "#F3EDFF", "#FFA6C9", "bunny", "puff");
-            AddSpecies("drago", "Drago", "A tiny dragon. Mostly harmless. Mostly.",
-                "#FF9E9E", "#E06060", "#FFE3D6", "#FF7F9E", "horns", "thin");
+                "#D4C2FF", "#8F7AD6", "#F6EEFF", "#FFA6C9", "bunny", "puff");
+            AddSpecies("drago", "Drago", "A tiny dragon with little wings. Mostly harmless. Mostly.",
+                "#7BD3A8", "#2E7D63", "#E3FFD9", "#FFB08A", "dragon", "spade");
             AddSpecies("piyo", "Piyo", "A round songbird with an antenna that glows.",
                 "#FFE27A", "#E8B93B", "#FFF8D9", "#FFA6A6", "antenna", "puff");
 

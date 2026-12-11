@@ -170,17 +170,34 @@ namespace TeluzaPets
                 else if (args[i] == "--night") _night = true;
             else if (args[i] == "--shot-off") _shotOff = true;
                 else if (args[i] == "--selftest") _selfTest = true;
+                else if (args[i] == "--species" && i + 1 < args.Length) _demoSpecies = args[++i];
+                else if (args[i] == "--stage" && i + 1 < args.Length) _demoStage = args[++i];
+                else if (args[i] == "--sleep") _demoSleep = true;
             }
         }
 
-        private static SaveFile BuildDemoSave()
+        // dev flags: --species <id> and --stage <baby|child|adult> let the screenshots show any buddy
+        private string? _demoSpecies;
+        private string? _demoStage;
+        private bool _demoSleep;
+
+        private static double AgeForStage(string? stage) => stage switch
+        {
+            "baby" => GameData.EggSeconds + 120,
+            "child" => GameData.BabySeconds + 300,
+            _ => 4200
+        };
+
+        private SaveFile BuildDemoSave()
         {
             var f = new SaveFile();
             f.Pet = new PetState
             {
-                Name = "Mochi",
-                Species = "neko",
-                AgeSeconds = 4200,
+                Name = _demoSpecies != null ? GameData.SpeciesOf(_demoSpecies).Name : "Mochi",
+                Species = _demoSpecies ?? "neko",
+                AgeSeconds = AgeForStage(_demoStage),
+                Asleep = _demoSleep,
+                SleepStartedUnix = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
                 LastTickUnix = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
                 Fullness = 74,
                 Joy = 88,
@@ -1298,6 +1315,18 @@ namespace TeluzaPets
                 Pet.AgeSeconds = GameData.ChildSeconds + 10;
                 await Task.Delay(420);
                 Step("grow to adult", () => Pet.StageId + " / " + Pet.StageName);
+
+                Step("nap regen", () =>
+                {
+                    Pet.Asleep = true;
+                    Pet.Energy = 20;
+                    Pet.LastTickUnix = DateTimeOffset.UtcNow.AddMinutes(-2).ToUnixTimeSeconds();
+                    Pet.Tick(DateTime.UtcNow);
+                    string r = Pet.Energy.ToString("0.0");
+                    Pet.Asleep = false;
+                    Pet.Energy = 90;
+                    return r;
+                });
 
                 Step("make perfect", () =>
                 {

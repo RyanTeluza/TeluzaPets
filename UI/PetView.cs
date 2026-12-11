@@ -470,18 +470,34 @@ namespace TeluzaPets.UI
             if (s < 4) return;
 
             double cx = w / 2;
-            double bob = Math.Sin(_t * 2.15) * s * 0.035;
-            if (_pet.Mood == "happy" && !_pet.Asleep)
+            double bob;
+            double lift = 0;
+            if (_pet.Asleep)
             {
-                bob += Math.Max(0, Math.Sin(_t * 4.2)) * s * 0.02;
+                // asleep: drifts up and hovers there with a slow, deep breath
+                bob = Math.Sin(_t * 1.15) * s * 0.045;
+                lift = -s * 0.10;
             }
-            double cy = h * 0.50 + bob;
+            else
+            {
+                bob = Math.Sin(_t * 2.15) * s * 0.035;
+                if (_pet.Mood == "happy")
+                {
+                    bob += Math.Max(0, Math.Sin(_t * 4.2)) * s * 0.02;
+                }
+            }
+            double cy = h * 0.50 + bob + lift;
 
             var bodyColor = ColorUtil.Parse(_species.Body, Color.FromRgb(143, 227, 196));
 
             dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(36, 0, 0, 0)), null,
                 new Point(cx, cy + s * 0.86), s * 0.60, s * 0.11);
 
+            if (_species.Ears == "dragon")
+            {
+                int arcs = 4 + (int)Math.Round(Math.Clamp((StageStep - 1) / 1.0, 0, 1) * 2);
+                DrawWings(dc, cx, cy, s, arcs);
+            }
             DrawTail(dc, cx, cy, s);
             DrawEars(dc, cx, cy, s);
             DrawFeet(dc, cx, cy, s);
@@ -562,31 +578,84 @@ namespace TeluzaPets.UI
                         StartLineCap = PenLineCap.Round,
                         EndLineCap = PenLineCap.Round
                     }, g);
-                    dc.DrawEllipse(_accent, null, new Point(cx + s * 1.08, cy - s * 0.25), s * 0.06, s * 0.06);
+                    if (_species.Ears == "dragon")
+                    {
+                        // arrow-head spade, flicking with the same beat as the body
+                        double flick = Math.Sin(_t * 2.6) * s * 0.03;
+                        var tip = new Point(cx + s * 1.08, cy - s * 0.24 + flick);
+                        var spade = new StreamGeometry();
+                        using (var c = spade.Open())
+                        {
+                            c.BeginFigure(new Point(tip.X - s * 0.10, tip.Y + s * 0.10), true, true);
+                            c.LineTo(new Point(tip.X + s * 0.09, tip.Y - s * 0.02), true, false);
+                            c.LineTo(new Point(tip.X + s * 0.02, tip.Y - s * 0.14), true, false);
+                            c.LineTo(new Point(tip.X - s * 0.04, tip.Y - s * 0.04), true, false);
+                        }
+                        dc.DrawGeometry(_accent, new Pen(_dark, Math.Max(1, s * 0.012)), spade);
+                    }
+                    else
+                    {
+                        dc.DrawEllipse(_accent, null, new Point(cx + s * 1.08, cy - s * 0.25), s * 0.06, s * 0.06);
+                    }
                     break;
                 }
             }
         }
+
+        /// <summary>0 for an egg, 1 as a baby up to 2 for an adult: lets one drawing grow with the pet.</summary>
+        private double StageStep => _pet.StageId == "baby" ? 1 : _pet.StageId == "child" ? 1.5 : _pet.StageId == "egg" ? 0 : 2;
 
         private void DrawEars(DrawingContext dc, double cx, double cy, double s)
         {
             double wiggle = Math.Sin(_t * 2.7) * 3.0;
             switch (_species.Ears)
             {
+                case "dragon":
+                {
+                    // nubs on a baby, proper little horns by the time it grows up
+                    double k = Math.Clamp((StageStep - 1) / 1.0, 0, 1);
+                    DrawHorn(dc, cx - s * 0.30, cy - s * (0.60 + 0.10 * k), s * (0.80 + 0.55 * k), -1);
+                    DrawHorn(dc, cx + s * 0.30, cy - s * (0.60 + 0.10 * k), s * (0.80 + 0.55 * k), 1);
+                    // dorsal spikes along the top of the head: three little plates
+                    for (int i = -1; i <= 1; i++)
+                    {
+                        var spike = new StreamGeometry();
+                        double bx = cx + i * s * 0.16;
+                        double by = cy - s * 0.70;
+                        using (var c = spike.Open())
+                        {
+                            c.BeginFigure(new Point(bx - s * 0.055, by + s * 0.05), true, true);
+                            c.LineTo(new Point(bx, by - s * (0.07 + 0.04 * k)), true, false);
+                            c.LineTo(new Point(bx + s * 0.055, by + s * 0.05), true, false);
+                        }
+                        dc.DrawGeometry(_accent, new Pen(_dark, Math.Max(0.8, s * 0.008)), spike);
+                    }
+                    break;
+                }
                 case "cat":
-                    DrawTriEar(dc, cx - s * 0.43, cy - s * 0.55, s * 0.42, s * 0.50, -18 + wiggle);
-                    DrawTriEar(dc, cx + s * 0.43, cy - s * 0.55, s * 0.42, s * 0.50, 18 - wiggle);
+                {
+                    // a baby's ears are still short; they lengthen into proper cat ears as it grows
+                    double grow = 0.80 + 0.24 * Math.Clamp((StageStep - 1) / 1.0, 0, 1);
+                    DrawTriEar(dc, cx - s * 0.43, cy - s * (0.55 + 0.04 * (grow - 0.8)), s * 0.42 * grow, s * 0.50 * grow, -18 + wiggle);
+                    DrawTriEar(dc, cx + s * 0.43, cy - s * (0.55 + 0.04 * (grow - 0.8)), s * 0.42 * grow, s * 0.50 * grow, 18 - wiggle);
                     break;
+                }
                 case "bunny":
-                    DrawBunnyEar(dc, cx - s * 0.26, cy - s * 0.72, s, -12 + wiggle * 0.5);
-                    DrawBunnyEar(dc, cx + s * 0.26, cy - s * 0.72, s, 12 - wiggle * 0.5);
+                {
+                    double grow = 0.72 + 0.34 * Math.Clamp((StageStep - 1) / 1.0, 0, 1);
+                    DrawBunnyEar(dc, cx - s * 0.26, cy - s * (0.62 + 0.14 * (grow - 0.72) / 0.34), s * grow, -12 + wiggle * 0.5);
+                    DrawBunnyEar(dc, cx + s * 0.26, cy - s * (0.62 + 0.14 * (grow - 0.72) / 0.34), s * grow, 12 - wiggle * 0.5);
                     break;
+                }
                 case "round":
+                {
+                    double grow = 0.82 + 0.22 * Math.Clamp((StageStep - 1) / 1.0, 0, 1);
                     dc.DrawEllipse(_body, new Pen(_accent, Math.Max(1, s * 0.012)),
-                        new Point(cx - s * 0.50, cy - s * 0.48), s * 0.20, s * 0.20);
+                        new Point(cx - s * 0.50, cy - s * 0.48), s * 0.20 * grow, s * 0.20 * grow);
                     dc.DrawEllipse(_body, new Pen(_accent, Math.Max(1, s * 0.012)),
-                        new Point(cx + s * 0.50, cy - s * 0.48), s * 0.20, s * 0.20);
+                        new Point(cx + s * 0.50, cy - s * 0.48), s * 0.20 * grow, s * 0.20 * grow);
                     break;
+                }
                 case "antenna":
                 {
                     var g = new StreamGeometry();
@@ -653,13 +722,72 @@ namespace TeluzaPets.UI
             var g = new StreamGeometry();
             using (var c = g.Open())
             {
-                c.BeginFigure(new Point(x - s * 0.10, y + s * 0.12), true, true);
+                c.BeginFigure(new Point(x - s * 0.055, y + s * 0.14), true, true);
                 c.QuadraticBezierTo(
-                    new Point(x + dir * s * 0.02, y - s * 0.26),
-                    new Point(x + dir * s * 0.16, y - s * 0.20), true, false);
-                c.LineTo(new Point(x + s * 0.10, y + s * 0.12), true, false);
+                    new Point(x + dir * s * 0.02, y - s * 0.34),
+                    new Point(x + dir * s * 0.13, y - s * 0.30), true, false);
+                c.LineTo(new Point(x + s * 0.055, y + s * 0.14), true, false);
             }
             dc.DrawGeometry(_accent, new Pen(_dark, 1), g);
+        }        /// <summary>Bat wings behind the body: small tucked fins on a baby, spread wings as it grows.</summary>
+        private void DrawWings(DrawingContext dc, double cx, double cy, double s, int arcs)
+        {
+            double k = Math.Clamp((StageStep - 1) / 1.0, 0, 1);
+            double shoulderX = s * 0.22;
+            double shoulderY = cy - s * 0.14;
+            // a baby keeps them tucked: everything scales out as it grows up
+            double reach = 0.62 + 0.62 * k;
+            double lift = 0.40 + 0.40 * k;
+            double flare = 0.72 + 0.50 * k;
+            double drop = 0.14 - 0.16 * k;
+            double flap = _pet.Asleep ? 0.25 : 1.0;
+            double beat = Math.Sin(_t * 2.6) * 4.0 * flap;
+            var skin = ColorUtil.WithAlpha(ColorUtil.Parse(_species.Accent, Colors.Teal), 235);
+            var rib = new Pen(ColorUtil.WithAlpha(ColorUtil.Shade(ColorUtil.Parse(_species.Belly, Colors.White), -0.25), 160),
+                Math.Max(1, s * 0.013));
+            var edge = new Pen(_dark, Math.Max(1, s * 0.015));
+
+            for (int side = -1; side <= 1; side += 2)
+            {
+                double sx = cx + side * shoulderX;
+                dc.PushTransform(new RotateTransform(beat * side, sx, shoulderY));
+                var g = new StreamGeometry();
+                using (var c = g.Open())
+                {
+                    c.BeginFigure(new Point(sx, shoulderY), true, true);
+                    // up and out to the tip
+                    c.QuadraticBezierTo(
+                        new Point(sx + side * s * reach * 0.62, shoulderY - s * lift * 1.18),
+                        new Point(sx + side * s * reach, shoulderY - s * lift), true, false);
+                    // outer edge with a scallop
+                    c.QuadraticBezierTo(
+                        new Point(sx + side * s * flare * 1.18, shoulderY - s * lift * 0.52),
+                        new Point(sx + side * s * flare, shoulderY + s * drop), true, false);
+                    // back in along the body
+                    c.QuadraticBezierTo(
+                        new Point(sx + side * s * 0.14, shoulderY + s * (drop + 0.12)),
+                        new Point(sx, shoulderY + s * 0.10), true, false);
+                }
+                dc.DrawGeometry(skin, edge, g);
+
+                // ribs fanning out from the shoulder along the wing edge, more of them as it grows up
+                // points on the outer edge: tip, then two spots along the tip -> flare curve
+                Point p0 = new Point(sx + side * s * reach, shoulderY - s * lift);
+                Point pc = new Point(sx + side * s * flare * 1.18, shoulderY - s * lift * 0.52);
+                Point p1 = new Point(sx + side * s * flare, shoulderY + s * drop);
+                Point Edge(double t) => new Point(
+                    (1 - t) * (1 - t) * p0.X + 2 * (1 - t) * t * pc.X + t * t * p1.X,
+                    (1 - t) * (1 - t) * p0.Y + 2 * (1 - t) * t * pc.Y + t * t * p1.Y);
+                // pull each rib a little in from the edge so it always sits on the membrane
+                var hinge = new Point(sx, shoulderY);
+                Point Inset(Point edge) => new Point(
+                    hinge.X + (edge.X - hinge.X) * 0.80,
+                    hinge.Y + (edge.Y - hinge.Y) * 0.80);
+                var tips = new[] { Inset(Edge(0.26)), Inset(Edge(0.58)), Inset(Edge(0.98)) };
+                int n = Math.Min(arcs, tips.Length);
+                for (int i = 0; i < n; i++) dc.DrawLine(rib, new Point(sx, shoulderY), tips[i]);
+                dc.Pop();
+            }
         }
 
         private void DrawFeet(DrawingContext dc, double cx, double cy, double s)
@@ -719,6 +847,45 @@ namespace TeluzaPets.UI
                     dc.DrawEllipse(Brushes.White, null,
                         new Point(cx + eyeDX + eyeR * 0.32, eyeY - ry * 0.36), eyeR * 0.30, ry * 0.30);
                 }
+
+                if (_species.Ears == "dragon")
+                {
+                    // a terracotta brow ridge and a heavy lid: the sleepy-eyed dragon look
+                    var scale = ColorUtil.Brush(_species.Accent, Colors.Teal);
+                    var lid = new Pen(new SolidColorBrush(eyeBrush), Math.Max(1.2, s * 0.017))
+                    { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+                    for (int side = -1; side <= 1; side += 2)
+                    {
+                        double ex = cx + side * eyeDX;
+                        var ridge = new StreamGeometry();
+                        using (var c = ridge.Open())
+                        {
+                            c.BeginFigure(new Point(ex - eyeR * 1.25, eyeY - ry * 0.95), false, false);
+                            c.QuadraticBezierTo(new Point(ex - side * eyeR * 0.10, eyeY - ry * 1.75),
+                                                new Point(ex + side * eyeR * 1.30, eyeY - ry * 0.62), true, false);
+                        }
+                        dc.DrawGeometry(null, new Pen(scale, Math.Max(1.8, s * 0.026))
+                        { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, ridge);
+
+                        var lidGeo = new StreamGeometry();
+                        using (var c = lidGeo.Open())
+                        {
+                            c.BeginFigure(new Point(ex - eyeR * 0.72, eyeY + ry * 0.50), false, false);
+                            c.QuadraticBezierTo(new Point(ex, eyeY + ry * 1.02), new Point(ex + side * eyeR * 0.90, eyeY + ry * 0.42), true, false);
+                        }
+                        dc.DrawGeometry(null, lid, lidGeo);
+                    }
+                }
+            }
+
+            if (_species.Ears == "dragon")
+            {
+                // snout: soft muzzle, two nostrils, and cheeks warm from breathing little puffs
+                dc.DrawEllipse(ColorUtil.WithAlpha(ColorUtil.Parse(_species.Belly, Colors.White), 150), null,
+                    new Point(cx, cy + s * 0.26), s * 0.30, s * 0.17);
+                var nostril = ColorUtil.Brush(_species.Accent, Colors.Teal);
+                dc.DrawEllipse(nostril, null, new Point(cx - s * 0.09, cy + s * 0.22), s * 0.028, s * 0.020);
+                dc.DrawEllipse(nostril, null, new Point(cx + s * 0.09, cy + s * 0.22), s * 0.028, s * 0.020);
             }
 
             // blush
@@ -726,6 +893,21 @@ namespace TeluzaPets.UI
                 new Point(cx - s * 0.45, cy + s * 0.13), s * 0.11, s * 0.06);
             dc.DrawEllipse(ColorUtil.WithAlpha(ColorUtil.Parse(_species.Blush, Colors.Pink), 120), null,
                 new Point(cx + s * 0.45, cy + s * 0.13), s * 0.11, s * 0.06);
+
+            if (_species.Ears == "cat" && !asleep)
+            {
+                var whisker = new Pen(new SolidColorBrush(Color.FromArgb(130, 40, 68, 56)), Math.Max(0.9, s * 0.010))
+                { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    for (int i = -1; i <= 1; i++)
+                    {
+                        var a = new Point(cx + side * s * 0.30, cy + s * (0.24 + i * 0.035));
+                        var b = new Point(cx + side * (s * 0.46 + s * 0.20), cy + s * (0.20 + i * 0.075));
+                        dc.DrawLine(whisker, a, b);
+                    }
+                }
+            }
 
             double mouthY = cy + s * 0.20;
             var penMouth = new Pen(new SolidColorBrush(eyeBrush), Math.Max(1.4, s * 0.022))
@@ -761,6 +943,24 @@ namespace TeluzaPets.UI
                     c.QuadraticBezierTo(new Point(cx + s * 0.03, mouthY - s * 0.04), new Point(cx + s * 0.09, mouthY), true, false);
                 }
                 dc.DrawGeometry(null, penMouth, g);
+            }
+            else if (_species.Ears == "dragon")
+            {
+                var g = new StreamGeometry();
+                using (var c = g.Open())
+                {
+                    c.BeginFigure(new Point(cx - s * 0.075, mouthY + s * 0.01), false, false);
+                    c.QuadraticBezierTo(new Point(cx, mouthY + s * 0.085), new Point(cx + s * 0.075, mouthY + s * 0.01), true, false);
+                }
+                dc.DrawGeometry(null, penMouth, g);
+                var fang = new StreamGeometry();
+                using (var c = fang.Open())
+                {
+                    c.BeginFigure(new Point(cx + s * 0.022, mouthY + s * 0.048), true, true);
+                    c.LineTo(new Point(cx + s * 0.055, mouthY + s * 0.042), true, false);
+                    c.LineTo(new Point(cx + s * 0.038, mouthY + s * 0.105), true, false);
+                }
+                dc.DrawGeometry(Brushes.White, null, fang);
             }
             else
             {

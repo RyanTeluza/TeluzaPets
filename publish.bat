@@ -30,7 +30,7 @@ if errorlevel 1 goto no_login
 rem never pop up a credential window; gh is the login
 set GIT_TERMINAL_PROMPT=0
 set GIT_ASKPASS=echo
-if not defined GIT_CONFIG_PARAMETERS set GIT_CONFIG_PARAMETERS="credential.helper=!gh auth git-credential"
+if not defined GIT_CONFIG_PARAMETERS set GIT_CONFIG_PARAMETERS='credential.helper=!gh auth git-credential'
 
 rem ------------------------------------------------------------------ version
 powershell -NoProfile -ExecutionPolicy Bypass -File "%ROOT%csproj-version.ps1" -Project "%ROOT%TeluzaPets.csproj" > "%TEMP%\teluza-version.txt"
@@ -52,13 +52,13 @@ echo Creating the repository %REPO% (only happens once)...
 git init -q -b main
 git add -A
 git commit -q -m "Teluza Pets %VER%"
-gh repo create %REPO% --private --source . --remote origin --push
+gh repo create %REPO% --public --source . --remote origin --push
 if errorlevel 1 goto fail
 :have_git
 git remote get-url origin >nul 2>nul
 if not errorlevel 1 goto have_remote
 git remote add origin https://github.com/%REPO%.git
-gh repo create %REPO% --private --source . --remote origin --push
+gh repo create %REPO% --public --source . --remote origin --push
 :have_remote
 git checkout -q -B main
 

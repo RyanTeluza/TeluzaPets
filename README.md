@@ -22,6 +22,20 @@ Switched off with the **POWER** button in the case: the chip light turns grey an
 
 ![standby screen](docs/screenshot-off.png)
 
+## The buddies
+
+Each buddy is drawn to look like its name, and grows into its own shape: babies have short ears and stubby wings, and the child and adult stages fill out.
+
+| Buddy | What it is |
+| --- | --- |
+| **Mochi** | a squishy rice-cake blob with a soft puff tail |
+| **Neko** | a peach cat with tall triangular ears, whiskers and a curling tail |
+| **Usagi** | a lavender bunny whose long ears grow in as it ages |
+| **Drago** | a green baby dragon: little horns, dorsal spikes, bat wings, a spade tail and a snout with a tiny fang |
+| **Piyo** | a round yellow songbird with a cowlick antenna and a puff tail |
+
+A nap is worth watching: the buddy floats up off the floor, breathes slowly, and its **PWR** bar refills at about 7.5 a minute, so an empty battery takes roughly 13 minutes to top off.
+
 ## Run it
 
 Double-click **`Teluza Pets.bat`** (or `publish\TeluzaPets.exe`). It starts in the background with a tray icon; there is no console window.

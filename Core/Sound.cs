@@ -87,15 +87,28 @@ namespace TeluzaPets.Core
         public static double EffectsGain => _mix.Muted || !_mix.Effects ? 0 : Math.Clamp(_mix.EffectsVolume, 0, 1);
         public static double MusicGain => _mix.Muted ? 0 : Math.Clamp(_mix.MusicVolume, 0, 1);
 
+        /// <summary>Level for the tune that plays behind the buddy, so it never buries the chirps.</summary>
+        public static double ScreenGain => _mix.Muted ? 0 : Math.Clamp(_mix.MusicVolume * 0.7, 0, 1);
+
         /// <summary>Applies settings, restarting the tune if its level changed while it was playing.</summary>
         public static void Apply(Mix mix)
         {
-            bool musicWasPlaying = MusicPlaying;
-            _mix = mix.Clone();
             bool wanted = _musicWanted;
-            if (musicWasPlaying) StopMusic();
-            // the tune restarts at the new level, and stays restarted, unless it was switched off
-            if (wanted && MusicGain > 0.001) StartMusic();
+            string id = _wantedId;
+            _mix = mix.Clone();
+            // the running loop is rebuilt at the new level; silence just leaves it stopped
+            if (MusicPlaying) Silence();
+            if (wanted) StartMusic(id);
+        }
+
+        /// <summary>Cuts the sound without forgetting which tune the player wanted.</summary>
+        private static void Silence()
+        {
+            MusicPlaying = false;
+            GC.KeepAlive(_musicWav);
+            _musicWav = null;
+            try { PlaySoundNative(IntPtr.Zero, IntPtr.Zero, SndPurge); }
+            catch { }
         }
 
         /// <summary>Auditions the current effects level.</summary>
@@ -123,22 +136,39 @@ namespace TeluzaPets.Core
         {
             if (!_musicWanted) return;
             if (MusicPlaying) return;
-            StartMusic();
+            StartMusic(_wantedId);
         }
+
+        /// <summary>Which loop is playing: the welcome lullaby or the buddy-screen tune.</summary>
+        private static string _wantedId = "menu-music";
+
+        /// <summary>Starts the tune that belongs to the buddy screen (a no-op if it already is).</summary>
+        public static void StartScreenMusic() => StartMusic("screen-music");
+
+        /// <summary>True when the buddy-screen tune is the one playing (or waiting to play).</summary>
+        public static bool ScreenMusicWanted => _musicWanted && _wantedId == "screen-music";
 
         /// <summary>The player asked for music, whatever the mixer currently says.</summary>
         private static bool _musicWanted;
 
-        /// <summary>Plays the welcome tune on repeat until it is stopped.</summary>
-        public static void StartMusic(bool enabled = true)
+        /// <summary>Plays the welcome lullaby on repeat until it is stopped.</summary>
+        public static void StartMusic(bool enabled = true) => StartMusic("menu-music", enabled);
+
+        /// <summary>Plays one of the loops on repeat until it is stopped: menu-music or screen-music.</summary>
+        public static void StartMusic(string id, bool enabled = true)
         {
             if (!enabled) return;
-            if (MusicPlaying) return;
-            if (MusicGain <= 0.001) return;
+            if (MusicPlaying && _wantedId == id) return;
+            // switching loops has to cut the old one first, or the two would overlap
+            if (MusicPlaying) StopAll();
+
             _musicWanted = true;
+            _wantedId = id;
+            double gain = id == "screen-music" ? ScreenGain : MusicGain;
+            if (gain <= 0.001) return;
             try
             {
-                var wav = Wave("menu-music", MusicGain);
+                var wav = Wave(id, gain);
                 if (wav == null) return;
                 MusicPlaying = true;
                 // SND_MEMORY together with SND_LOOP plays the buffer on repeat for the whole session,
@@ -181,6 +211,12 @@ namespace TeluzaPets.Core
                 Cache[key] = tune;
                 return tune;
             }
+            if (id == "screen-music")
+            {
+                var tune = Build(ScreenTune(), level);
+                Cache[key] = tune;
+                return tune;
+            }
             if (!Notes.TryGetValue(id, out var notes)) return null;
             var built = Build(Voices(notes, !Plain.Contains(id)), level);
             Cache[key] = built;
@@ -204,6 +240,68 @@ namespace TeluzaPets.Core
         };
 
         private static readonly int[] Bass = { 48, 43, 41, 43 };   // C3 G2 F2 G2
+
+        // the tune that greets you behind the buddy: brighter and a touch quicker than the welcome one
+        private static readonly int[] ScreenMelody =
+        {
+            // bar 1            bar 2             bar 3             bar 4
+            72, 76, 79, 84,     83, 79, 76, 79,    81, 84, 88, 91,   88, 84, 81, 79,
+            72, 76, 79, 84,     86, 84, 81, 79,    77, 81, 84, 88,   84, 79, 76, 72
+        };
+
+        private static readonly int[] ScreenBass = { 48, 45, 41, 43 };   // C3 A2 F2 G2
+
+        /// <summary>The buddy-screen tune: eight bars at 108 bpm, one seamless loop so it never seems to end.</summary>
+        private static List<MsSample> ScreenTune()
+        {
+            const double beat = 60000.0 / 108.0;
+            var list = new List<MsSample>();
+
+            for (int i = 0; i < ScreenMelody.Length; i++)
+            {
+                double start = i * beat * 0.5;
+                bool last = i % 4 == 3;
+                list.Add(new MsSample
+                {
+                    Start = (long)(start * SampleRate / 1000.0),
+                    Length = (int)((beat * (last ? 0.55 : 0.38)) * SampleRate / 1000.0),
+                    Freq = Midi(ScreenMelody[i]),
+                    Amp = last ? 1.25 : 1.0,
+                    Decay = 4.4,
+                    Vibrato = 0.6,
+                    Bend = 1.03
+                });
+
+                // a soft shimmer an octave up on the off beats
+                if (i % 2 == 1)
+                {
+                    list.Add(new MsSample
+                    {
+                        Start = (long)(start * SampleRate / 1000.0),
+                        Length = (int)(beat * 0.8 * SampleRate / 1000.0),
+                        Freq = Midi(ScreenMelody[i] + 12),
+                        Amp = 0.3,
+                        Decay = 3.2,
+                        Bell = true
+                    });
+                }
+            }
+
+            for (int bar = 0; bar < ScreenBass.Length; bar++)
+            {
+                list.Add(new MsSample
+                {
+                    Start = (long)(bar * beat * 4 * SampleRate / 1000.0),
+                    Length = (int)(beat * 3.8 * SampleRate / 1000.0),
+                    Freq = Midi(ScreenBass[bar]),
+                    Amp = 0.9,
+                    Decay = 1.6,
+                    Vibrato = 0.2
+                });
+            }
+
+            return list;
+        }
 
         /// <summary>One pass of the tune, rendered as a whole loop with its own soft mix.</summary>
         private static List<MsSample> FullMenuTune()

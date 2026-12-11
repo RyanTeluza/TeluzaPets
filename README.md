@@ -4,21 +4,21 @@
 
 A handheld-pet style desktop companion for Windows. It lives in a small device window with a clear case, so the circuit board and chip show through while your buddy lives on the LCD. It hatches from an egg, grows through baby and child stages into adulthood, and keeps living while the app is closed (in the tray).
 
-Every launch opens with a little welcome screen that cracks open a random egg: name your buddy, pick the egg, start the game and hear the menu lullaby. The egg on screen is the buddy that hatches, so your first pet is always a surprise. Closing the screen without starting keeps the buddy you already have; **Reset progress** in Settings reopens it with a brand new random egg.
+Every launch opens with the **play menu** on the little machine. Press **PLAY** and it rolls a random egg for you, so your first pet is always a surprise; from then on the pet screen is one click away. The menu stays out of the way while a buddy is already in progress, and comes back after a **Reset everything** in Settings, which wipes the name, coins, items, rooms, jobs, achievements and streaks and drops you back at the menu with a blank slate.
 
 Built with WPF on .NET 6. No external packages, no browser engine, no installer required.
 
 ![pet window](docs/screenshot-pet.png)
+
+The play menu, with the egg waiting inside:
+
+![play menu](docs/play-menu.png)
 
 The feed picker and the care center:
 
 ![feed picker](docs/screenshot-picker.png)
 
 ![care center](docs/screenshot-menu.png)
-
-The welcome screen greets you on every launch and picks your egg at random:
-
-![welcome screen](docs/welcome.png)
 
 At night the screen dims and the stars come out:
 
@@ -91,11 +91,13 @@ The pet window is draggable and remembers its position. Click-through mode makes
 - **Five species** (Mochi, Neko, Usagi, Drago, Piyo), each with its own palette, ears and tail, plus procedural idle animation, blinking, moods and expressions.
 - **Five colourways** per species (Classic, Spotted, Starlight, Striped, Patchwork), each with its own spot, star, stripe or patch pattern.
 - **Welcome screen:** a random egg is waiting in the case when the game starts. Name it, start, done.
-- **Life stages:** egg -> baby -> child -> adult, with care-based accessories (a crown for well-cared-for adults).
+- **Life stages:** egg -> baby -> child -> teen -> adult, with care-based accessories (a crown for well-cared-for adults).
 - **Five stats:** fullness, joy, energy, hygiene, health. They decay in real time, including up to 8 hours of offline time.
 - **Sickness, sleep, medicine and care mistakes.** Neglect has consequences; naps restore energy.
 - **Shop, bag and coins.** 38 built-in items (plus 4 in the example mod): snacks, drinks, treats, reusable toys, care items and a few rare ones.
 - **Achievements:** 24 milestones, with coin rewards and tray notifications. Raising buddies back to back pays a streak bonus (up to 400 coins), and every finished game keeps the streak alive.
+- **Rooms:** a meadow to start, then a cabin, a starship, an aquarium and a cherry grove to buy, each drawn behind your buddy on the pet screen.
+- **Jobs:** teens and grown-ups can take a shift (flyers, lemonade stand, cafe, bookshop, arcade) and earn coins while you are away, up to 8 hours a shift.
 - **The arcade:** *Snack Catch*, a 22 second mini game played right on the pet's screen. Catch cake and star candy for coins and happiness, dodge the coffee, and beat 25 points for a perfect bonus. A lucky raffle (25 coins, always a prize) is a click away.
 - **Day/night screen**, stars, particles, hearts, bubbles and synthesized chiptune beeps, plus a looping menu lullaby.
 - **Settings:** opacity, pet size, device size, always-on-top, click-through, tray icon, notifications, day/night, particles, stat bars, start with Windows, and **audio controls**: an effects on/off switch, separate Effects and Music sliders, preview buttons, Mute everything and Reset audio.

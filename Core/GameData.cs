@@ -4,7 +4,22 @@ using System.Linq;
 
 namespace TeluzaPets.Core
 {
-    public enum ItemKind { Food, Toy, Care }
+    public enum ItemKind { Food, Toy, Care, Decor }
+
+    /// <summary>A little job a teen or adult buddy can hold down for pocket money.</summary>
+    public sealed class JobDef
+    {
+        public string Id { get; set; } = "";
+        public string Name { get; set; } = "";
+        public string Icon { get; set; } = "\u2692";
+        public string Color { get; set; } = "#7FE7B7";
+        public string Desc { get; set; } = "";
+        /// <summary>youngest stage that can take this job: teen or adult</summary>
+        public string Stage { get; set; } = "teen";
+        public int PayPerHour { get; set; } = 10;
+        /// <summary>coins paid out per whole hour of work</summary>
+        public int ShiftBonus { get; set; }
+    }
 
     public sealed class SpeciesDef
     {
@@ -56,10 +71,15 @@ namespace TeluzaPets.Core
         public static readonly Dictionary<string, SpeciesDef> Species = new();
         public static readonly List<ItemDef> Items = new();
         public static readonly List<AchievementDef> Achievements = new();
+        public static readonly List<JobDef> Jobs = new();
 
         public const double EggSeconds = 45;
         public const double BabySeconds = 15 * 60;
+        public const double TeenSeconds = 45 * 60;
         public const double ChildSeconds = 90 * 60;
+
+        /// <summary>Wages stop piling up after this long, so a job never becomes a jackpot.</summary>
+        public const double MaxJobHours = 8;
 
         private static bool _loaded;
 
@@ -154,6 +174,31 @@ namespace TeluzaPets.Core
             AddItem("giftwrap", "Wrapped Gift", "\u25B0", "#FFD166", "Open it and see. Either a treasure or socks.",
                 ItemKind.Care, 30, joy: 30, tag: "GIFT");
 
+            AddItem("room_meadow", "Meadow Nook", "\u2698", "#8FE3C4", "The classic: soft grass, warm sky, one happy buddy.",
+                ItemKind.Decor, 0, tag: "ROOM");
+            AddItem("room_cabin", "Cozy Cabin", "\u2302", "#D9A066", "A tiny wooden cabin with a crackling fire and rain on the window.",
+                ItemKind.Decor, 260, tag: "ROOM");
+            AddItem("room_starship", "Star Cabin", "\u2726", "#9BD1FF", "A porthole view of deep space and a very calm control panel.",
+                ItemKind.Decor, 420, tag: "ROOM");
+            AddItem("room_aquarium", "Aquarium Lounge", "\u2652", "#6FE3FF", "Blub blub. Fish drift by while your buddy naps.",
+                ItemKind.Decor, 560, tag: "ROOM");
+            AddItem("room_sakura", "Sakura Garden", "\u2740", "#FFB3D1", "Petals on the breeze and lanterns in the branches.",
+                ItemKind.Decor, 700, tag: "ROOM");
+
+            Jobs.AddRange(new[]
+            {
+                new JobDef { Id = "flyers", Name = "Flyer Round", Icon = "\u2709", Color = "#9BD1FF", Stage = "teen",
+                    Desc = "Post flyers around town. Slow, steady pocket money.", PayPerHour = 11 },
+                new JobDef { Id = "lemonade", Name = "Lemonade Stand", Icon = "\u2668", Color = "#FFD166", Stage = "teen",
+                    Desc = "Sunny work. Tips are better when your buddy is happy.", PayPerHour = 15, ShiftBonus = 4 },
+                new JobDef { Id = "cafe", Name = "Cafe Barista", Icon = "\u2615", Color = "#E3B778", Stage = "adult",
+                    Desc = "Steam, foam and friendly hellos all afternoon.", PayPerHour = 26, ShiftBonus = 8 },
+                new JobDef { Id = "books", Name = "Bookshop Clerk", Icon = "\u2630", Color = "#C2A8FF", Stage = "adult",
+                    Desc = "Quiet shelves, warm lamps, very content buddy.", PayPerHour = 23 },
+                new JobDef { Id = "arcadejob", Name = "Arcade Attendant", Icon = "\u25B6", Color = "#7FE7B7", Stage = "adult",
+                    Desc = "Refill the machines and hand out the prizes.", PayPerHour = 32, ShiftBonus = 10 }
+            });
+
             Achievements.AddRange(new[]
             {
                 new AchievementDef { Id = "first_meal", Name = "First Bite", Desc = "Feed your pet for the first time.", Icon = "\u2726", Reward = 10, Goal = 1 },
@@ -180,6 +225,9 @@ namespace TeluzaPets.Core
                 new AchievementDef { Id = "highscore", Name = "High Score", Desc = "Score 25 or more in one mini game.", Icon = "\u2605", Reward = 35, Goal = 1 },
                 new AchievementDef { Id = "variants", Name = "Fashion Show", Desc = "Try 4 different colourways on one buddy.", Icon = "\u25D0", Reward = 30, Goal = 4 },
                 new AchievementDef { Id = "catalog", Name = "Buddy Catalog", Desc = "Raise 3 different species.", Icon = "\u2630", Reward = 40, Goal = 3 },
+                new AchievementDef { Id = "first_job", Name = "First Shift", Desc = "Take a job with a teen or adult buddy.", Icon = "\u2692", Reward = 25, Goal = 1 },
+                new AchievementDef { Id = "wages", Name = "Payday", Desc = "Earn 500 coins from working.", Icon = "\u25CE", Reward = 80, Goal = 500 },
+                new AchievementDef { Id = "decorator", Name = "Interior Decorator", Desc = "Buy your buddy a new room.", Icon = "\u2302", Reward = 35, Goal = 1 },
             });
         }
 
@@ -222,7 +270,8 @@ namespace TeluzaPets.Core
         {
             if (ageSeconds < EggSeconds) return "egg";
             if (ageSeconds < BabySeconds) return "baby";
-            if (ageSeconds < ChildSeconds) return "child";
+            if (ageSeconds < TeenSeconds) return "child";
+            if (ageSeconds < ChildSeconds) return "teen";
             return "adult";
         }
 
@@ -231,8 +280,31 @@ namespace TeluzaPets.Core
             "egg" => "Egg",
             "baby" => "Baby",
             "child" => "Child",
+            "teen" => "Teen",
             _ => "Adult"
         };
+
+        /// <summary>Ordering helper: does this stage allow working?</summary>
+        public static bool CanWork(string stageId) => stageId == "teen" || stageId == "adult";
+
+        public static JobDef? JobOf(string? id)
+        {
+            EnsureLoaded();
+            if (string.IsNullOrWhiteSpace(id)) return null;
+            return Jobs.FirstOrDefault(j => j.Id == id);
+        }
+
+        /// <summary>Jobs a buddy at this stage could take, best paying last.</summary>
+        public static List<JobDef> JobsFor(string stageId) =>
+            Jobs.Where(j => j.Stage == stageId || (j.Stage == "teen" && stageId == "adult"))
+                .OrderBy(j => j.PayPerHour)
+                .ToList();
+
+        public static IEnumerable<ItemDef> DecorItems()
+        {
+            EnsureLoaded();
+            return Items.Where(i => i.Kind == ItemKind.Decor);
+        }
 
         public static string FormatAge(double seconds)
         {

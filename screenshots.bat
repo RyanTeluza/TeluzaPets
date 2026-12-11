@@ -13,8 +13,10 @@ if not exist "%EXE%" (
 )
 if not exist "%OUT%" mkdir "%OUT%"
 start /wait "" "%EXE%" --icon "%OUT%"
-start /wait "" "%EXE%" --demo --shot "%OUT%\screenshot-pet.png" --shot-tabs
+start /wait "" "%EXE%" --demo --stage adult --job --room cabin --shot "%OUT%\screenshot-pet.png" --shot-tabs --shot-gate
+if exist "%OUT%\screenshot-pet-gate.png" move /y "%OUT%\screenshot-pet-gate.png" "%OUT%\play-menu.png" >nul
 if exist "%OUT%\screenshot-pet-menu.png" move /y "%OUT%\screenshot-pet-menu.png" "%OUT%\screenshot-menu.png" >nul
+if exist "%OUT%\screenshot-pet-jobs.png" move /y "%OUT%\screenshot-pet-jobs.png" "%OUT%\screenshot-jobs.png" >nul
 if exist "%OUT%\screenshot-pet-shop.png" move /y "%OUT%\screenshot-pet-shop.png" "%OUT%\screenshot-shop.png" >nul
 if exist "%OUT%\screenshot-pet-bag.png" move /y "%OUT%\screenshot-pet-bag.png" "%OUT%\screenshot-bag.png" >nul
 if exist "%OUT%\screenshot-pet-settings.png" move /y "%OUT%\screenshot-pet-settings.png" "%OUT%\screenshot-settings.png" >nul

@@ -9,8 +9,11 @@
         PreviewMouseLeftButtonDown="OnRootMouseDown"
         PreviewMouseMove="OnRootMouseMove"
         PreviewMouseLeftButtonUp="OnRootMouseUp">
-    <Grid x:Name="DragPanel" Background="Transparent" Margin="14">
-        <Border x:Name="Device" CornerRadius="142,142,104,104" BorderThickness="0" Background="Transparent">
+    <Grid>
+    <Viewbox x:Name="Stage" Stretch="Fill" StretchDirection="Both">
+    <Grid x:Name="DragPanel" Background="Transparent" Width="340" Height="452">
+        <Border x:Name="Device" CornerRadius="142,142,104,104" BorderThickness="0" Background="Transparent"
+                Margin="14" SizeChanged="OnDeviceSized">
             <Border.Effect>
                 <DropShadowEffect BlurRadius="28" ShadowDepth="9" Direction="270" Opacity="0.48" Color="#000000" />
             </Border.Effect>
@@ -41,10 +44,10 @@
                     </Ellipse>
                 </Grid>
 
-                <!-- screen -->
-                <Border Grid.Row="1" Margin="20,0,20,2" CornerRadius="26" Background="#CC0C201D" Padding="7"
+                <!-- screen: the same egg shape as the case, so it never pokes out at the corners -->
+                <Border x:Name="ScreenBezel" Grid.Row="1" Margin="12,5,12,0" Background="#CC0C201D" Padding="2"
                         BorderBrush="#553D7E6D" BorderThickness="1">
-                    <Border CornerRadius="18" Background="#07130D" ClipToBounds="True">
+                    <Border x:Name="ScreenGlass" Background="#07130D" ClipToBounds="True">
                         <Grid>
                             <ui:PetView x:Name="PetCanvas" />
 
@@ -125,7 +128,7 @@
                 </StackPanel>
 
                 <!-- buttons -->
-                <Grid Grid.Row="2" VerticalAlignment="Center" Margin="30,12,30,0">
+                <Grid x:Name="ButtonRow" Grid.Row="2" VerticalAlignment="Bottom" Margin="46,0,46,16">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition />
                         <ColumnDefinition />
@@ -151,13 +154,44 @@
                             <TextBlock Text="C" FontFamily="Consolas" FontWeight="Bold" FontSize="19" />
                         </Button>
                         <TextBlock Text="MENU" Style="{StaticResource DeviceCaption}" />
+
+                        <!-- little music switch, tucked right under the menu cap -->
+                        <Button x:Name="MuteButton" Click="OnMuteClick" Height="16" Margin="0,6,0,0"
+                                HorizontalAlignment="Center" Cursor="Hand" ToolTip="Music off">
+                            <Button.Template>
+                                <ControlTemplate TargetType="Button">
+                                    <Border x:Name="Shell" CornerRadius="8" Background="#E6072A26"
+                                            BorderBrush="#7A22D6B4" BorderThickness="1" Padding="7,0,6,0">
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <TextBlock x:Name="MuteGlyph" Text="&#x266A;" FontFamily="Segoe UI Symbol"
+                                                       FontSize="9" Foreground="#BFF6DD" VerticalAlignment="Center" />
+                                            <TextBlock x:Name="MuteGlyphOff" Text="&#x266A;" FontFamily="Segoe UI Symbol"
+                                                       FontSize="9" Foreground="#7C9A90" VerticalAlignment="Center"
+                                                       Visibility="Collapsed" />
+                                            <Path x:Name="MuteSlash" Data="M1,13 L12,3" Stroke="#6E9A85" StrokeThickness="1.2"
+                                                  VerticalAlignment="Center" Visibility="Collapsed" />
+                                            <TextBlock x:Name="MuteLabel" Text="MUSIC" FontFamily="Consolas" FontWeight="Bold"
+                                                       FontSize="6.5" Foreground="#8FD9C4" Margin="3,0,0,0"
+                                                       VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="Shell" Property="Background" Value="#F20C3A33" />
+                                            <Setter TargetName="Shell" Property="BorderBrush" Value="#7A22D6B4" />
+                                            <Setter TargetName="MuteLabel" Property="Foreground" Value="#D8FFF2" />
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Button.Template>
+                        </Button>
                     </StackPanel>
 
                 </Grid>
 
                 <!-- footer -->
                 <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Center"
-                            VerticalAlignment="Center" Margin="0,0,0,11">
+                            VerticalAlignment="Center" Margin="0,0,0,6">
                     <Button x:Name="ArcadeButton" Style="{StaticResource DeviceButtonStyle}"
                             Width="58" Height="22" VerticalAlignment="Center" Margin="0,0,10,0"
                             Click="OnArcadeClick" ToolTip="Snack arcade: play for coins and joy">
@@ -177,16 +211,19 @@
                 </Grid>
             </Grid>
         </Border>
+    </Grid>
+    </Viewbox>
 
-        <!-- the corner you can pull to stretch the case -->
-        <Grid x:Name="ResizeGrip" Width="34" Height="34" HorizontalAlignment="Left"
-              VerticalAlignment="Bottom" Margin="2,0,0,2" Background="#01000000"
-              Cursor="SizeNWSE" ToolTip="drag to resize"
-              MouseLeftButtonDown="OnResizeDown" MouseMove="OnResizeMove"
-              MouseLeftButtonUp="OnResizeUp">
-            <Path Data="M9,17 L17,9 M9,17 L15,17 M9,17 L9,11"
-                  Stroke="#99E8FFFB" StrokeThickness="1.3" IsHitTestVisible="False"
-                  HorizontalAlignment="Center" VerticalAlignment="Center" />
-        </Grid>
+    <!-- the corner you can pull to stretch the case: it stays the same size on screen and
+         travels with the bottom-left corner of the case -->
+    <Grid x:Name="ResizeGrip" Width="34" Height="34" HorizontalAlignment="Left"
+          VerticalAlignment="Bottom" Margin="0,0,0,0" Background="#01000000"
+          Cursor="SizeNWSE" ToolTip="drag to resize"
+          MouseLeftButtonDown="OnResizeDown" MouseMove="OnResizeMove"
+          MouseLeftButtonUp="OnResizeUp">
+        <Path Data="M9,17 L17,9 M9,17 L15,17 M9,17 L9,11"
+              Stroke="#99E8FFFB" StrokeThickness="1.3" IsHitTestVisible="False"
+              HorizontalAlignment="Center" VerticalAlignment="Center" />
+    </Grid>
     </Grid>
 </Window>

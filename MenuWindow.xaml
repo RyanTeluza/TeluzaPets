@@ -56,6 +56,11 @@
                             <StackPanel x:Name="BagPanel" Margin="20,2,20,20" />
                         </ScrollViewer>
                     </TabItem>
+                    <TabItem Header="Jobs">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                            <StackPanel x:Name="JobsPanel" Margin="20,2,20,20" />
+                        </ScrollViewer>
+                    </TabItem>
                     <TabItem Header="Status">
                         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                             <StackPanel x:Name="StatusPanel" Margin="20,2,20,20" />

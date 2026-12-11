@@ -44,7 +44,7 @@ namespace TeluzaPets.UI
             if (w < 80 || h < 120) return;
             _pixelsPerDip = VisualTreeHelper.GetDpi(this).PixelsPerDip;
 
-            var rim = Egg(w, h, 0.8, 142, 104);
+            var rim = Rim(w, h);
             var board = Egg(w, h, 10.5, 129, 93);
 
             // ---- clear plastic body (transparent in the middle, frosty at the edges)
@@ -271,13 +271,13 @@ namespace TeluzaPets.UI
             Battery(dc, w * 0.155, h * 0.876, 13.5);
             Crystal(dc, w * 0.845, h * 0.873, 8.5);
 
-            // silkscreen
+            // silkscreen: kept clear of the music switch sitting under the menu cap
             Label(dc, "TELUZAPETS", 5.6, Color.FromArgb(120, 130, 200, 180),
-                new Point(w * 0.625, h * 0.876));
+                new Point(w * 0.542, h * 0.876));
             Label(dc, "PCB-01  REV.C", 4.9, Color.FromArgb(90, 130, 200, 180),
-                new Point(w * 0.625, h * 0.889));
+                new Point(w * 0.542, h * 0.889));
             Label(dc, "SN 00128", 4.9, Color.FromArgb(80, 130, 200, 180),
-                new Point(w * 0.625, h * 0.902));
+                new Point(w * 0.542, h * 0.902));
 
             // tiny gold test pads
             foreach (var p in new[]
@@ -417,9 +417,15 @@ namespace TeluzaPets.UI
             return brush;
         }
 
-        private static Geometry Egg(double w, double h, double inset, double topR, double botR)
+        /// <summary>The outer plastic silhouette, for anything that has to fit inside the shell.</summary>
+        public static Geometry Rim(double w, double h) => Egg(w, h, 0.8, 142, 104);
+
+        private static Geometry Egg(double w, double h, double inset, double topR, double botR) =>
+            EggShape(inset, inset, w - inset, h - inset, topR, botR);
+
+        /// <summary>The same egg outline, drawn between explicit bounds, so a screen can be cut to follow it.</summary>
+        public static Geometry EggShape(double l, double t, double r, double b, double topR, double botR)
         {
-            double l = inset, t = inset, r = w - inset, b = h - inset;
             topR = Math.Min(topR, Math.Min((r - l) / 2, (b - t) / 2));
             botR = Math.Min(botR, Math.Min((r - l) / 2, (b - t) / 2));
 

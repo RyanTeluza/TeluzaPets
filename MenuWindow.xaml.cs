@@ -46,8 +46,9 @@ namespace TeluzaPets
             {
                 if (!IsVisible) return;
                 UpdateHeader();
-                if (Tabs.SelectedIndex == 2) BuildStatus();
-                if (Tabs.SelectedIndex == 3) BuildLooks();
+                if (Tabs.SelectedIndex == 1) BuildJobs();
+                if (Tabs.SelectedIndex == 3) BuildStatus();
+                if (Tabs.SelectedIndex == 4) BuildLooks();
             };
 
             Loaded += (_, __) =>
@@ -83,6 +84,7 @@ namespace TeluzaPets
             UpdateHeader();
             BuildShop();
             BuildBag();
+            BuildJobs();
             BuildStatus();
             BuildLooks();
             BuildArcade();
@@ -240,26 +242,206 @@ namespace TeluzaPets
             AddSection(ShopPanel, "CARE", "Bubbles, pick-me-ups and medicine.");
             foreach (var item in GameData.Items.Where(i => i.Kind == ItemKind.Care))
                 ShopPanel.Children.Add(ShopCard(item));
+
+            AddSection(ShopPanel, "ROOMS", "Change the little screen behind your buddy. Bought rooms are yours forever.");
+            foreach (var item in GameData.DecorItems())
+                ShopPanel.Children.Add(ShopCard(item));
         }
 
         private Border ShopCard(ItemDef item)
         {
-            bool owned = item.Kind == ItemKind.Toy && Pet.Inventory.ContainsKey(item.Id);
+            bool owned = (item.Kind == ItemKind.Toy && Pet.Inventory.ContainsKey(item.Id)) ||
+                         (item.Kind == ItemKind.Decor && Pet.OwnedRooms.Contains(item.Id));
             bool affordable = Pet.Coins >= item.Price;
-            string button = owned ? "OWNED" : "BUY";
+            bool inUse = item.Kind == ItemKind.Decor && Settings.Room == item.Id;
+            string button = inUse ? "IN USE" : owned ? (item.Kind == ItemKind.Decor ? "USE" : "OWNED") : item.Price == 0 ? "FREE" : "BUY";
 
             return ItemCard(item,
-                "\u25CE " + item.Price,
-                owned ? "in your bag" : null,
+                item.Price == 0 ? "free" : "\u25CE " + item.Price,
+                owned ? (item.Kind == ItemKind.Decor ? "your room" : "in your bag") : null,
                 button,
-                !owned,
+                !inUse && (owned || (affordable && item.Price > 0)),
                 affordable ? B("WarnBrush") : B("BadBrush"),
                 () =>
                 {
-                    string msg = _owner.BuyItem(item);
+                    string msg = item.Kind == ItemKind.Decor && owned
+                        ? _owner.SetRoom(item.Id)
+                        : _owner.BuyItem(item);
                     _owner.ShowToast(msg);
                     RefreshAll();
                 });
+        }
+
+
+        // ------------------------------------------------------------------ jobs
+        private void BuildJobs()
+        {
+            JobsPanel.Children.Clear();
+            var pet = _owner.Pet;
+            var current = _owner.CurrentJob;
+
+            // the current shift, or what is missing before one can start
+            var card = new Border
+            {
+                Background = B("PanelBrush"),
+                BorderBrush = current != null ? ColorUtil.WithAlpha(ColorUtil.Parse(current.Color), 90) : B("StrokeBrush"),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(12),
+                Padding = new Thickness(12),
+                Margin = new Thickness(0, 0, 0, 10)
+            };
+
+            var stack = new StackPanel();
+            stack.Children.Add(new TextBlock
+            {
+                Text = current != null ? current.Icon + "  " + current.Name : "\u2691  NOT WORKING",
+                FontSize = 13.5,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = current != null ? new SolidColorBrush(ColorUtil.Parse(current.Color)) : B("MutedBrush")
+            });
+
+            string line;
+            if (current != null)
+            {
+                line = current.PayPerHour + " \u25CE an hour \u00B7 earned " + pet.JobCoinsEarned + " \u25CE so far";
+                double hours = Math.Max(0, (DateTimeOffset.UtcNow.ToUnixTimeSeconds() - pet.JobStartedUnix) / 3600.0);
+                line += " \u00B7 " + GameData.FormatAge(hours * 3600) + " on shift";
+            }
+            else if (!_owner.CanTakeJob)
+            {
+                line = pet.IsEgg
+                    ? "The egg cannot work. Hatch first!"
+                    : "Little buddies do not work. Jobs open up once they are a teen (45 min old) or an adult.";
+            }
+            else
+            {
+                line = "Pick a job below. Every hour of work pays out even while you are away.";
+            }
+
+            stack.Children.Add(new TextBlock
+            {
+                Text = line,
+                FontSize = 10.5,
+                Foreground = B("MutedBrush"),
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 3, 0, 0)
+            });
+
+            if (current != null)
+            {
+                var quit = MakeButton("Quit job", () =>
+                {
+                    _owner.ShowToast(_owner.QuitJob());
+                    RefreshAll();
+                }, danger: true);
+                quit.Margin = new Thickness(0, 9, 0, 0);
+                stack.Children.Add(quit);
+            }
+
+            card.Child = stack;
+            JobsPanel.Children.Add(card);
+
+            string stage = pet.StageId;
+            string stageNote = (stage == "adult" || stage == "teen") ? "" : "Jobs unlock at the teen stage, 45 minutes old.";
+
+            AddSection(JobsPanel, _owner.CanTakeJob ? "AVAILABLE JOBS" : "JOBS (LOCKED)",
+                stageNote.Length > 0 ? stageNote : "Each shift pays while it runs, up to 8 hours. Growing up unlocks more.");
+
+            foreach (var job in GameData.Jobs)
+            {
+                bool allowed = GameData.CanWork(stage) && (job.Stage != "adult" || stage == "adult");
+                bool isCurrent = current != null && current.Id == job.Id;
+                JobsPanel.Children.Add(JobCard(job, allowed, isCurrent));
+            }
+
+            AddSection(JobsPanel, "HOW IT WORKS",
+                "Wages trickle in while a job is held, even while the app is closed. A happy, well-fed buddy earns the full rate; a grumpy or sick one earns a bit less.");
+        }
+
+        private Border JobCard(JobDef job, bool allowed, bool isCurrent)
+        {
+            var color = ColorUtil.Parse(job.Color);
+            var card = new Border
+            {
+                Background = B("PanelBrush"),
+                BorderBrush = isCurrent ? ColorUtil.WithAlpha(color, 110) : B("StrokeBrush"),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(12),
+                Padding = new Thickness(10),
+                Margin = new Thickness(0, 0, 0, 8),
+                Opacity = allowed ? 1 : 0.55
+            };
+
+            var grid = new Grid();
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var iconBorder = new Border
+            {
+                Width = 42,
+                Height = 42,
+                CornerRadius = new CornerRadius(11),
+                Background = ColorUtil.WithAlpha(color, 34),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            iconBorder.Child = new TextBlock
+            {
+                Text = job.Icon,
+                FontSize = 18,
+                Foreground = new SolidColorBrush(color),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            Grid.SetColumn(iconBorder, 0);
+            grid.Children.Add(iconBorder);
+
+            var texts = new StackPanel
+            {
+                Margin = new Thickness(10, 0, 10, 0),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            texts.Children.Add(new TextBlock
+            {
+                Text = job.Name,
+                FontSize = 12.5,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = B("TextBrush")
+            });
+            texts.Children.Add(new TextBlock
+            {
+                Text = job.Desc,
+                FontSize = 10,
+                Foreground = B("MutedBrush"),
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 1, 0, 0)
+            });
+            texts.Children.Add(new TextBlock
+            {
+                Text = (job.Stage == "adult" ? "ADULTS" : "TEENS+") + " \u00B7 " + job.PayPerHour + " \u25CE/h" +
+                       (job.ShiftBonus > 0 ? " \u00B7 +" + job.ShiftBonus + " first hour" : ""),
+                FontFamily = new FontFamily("Consolas"),
+                FontSize = 8.5,
+                Foreground = allowed ? new SolidColorBrush(color) : B("MutedBrush"),
+                Margin = new Thickness(0, 3, 0, 0)
+            });
+            Grid.SetColumn(texts, 1);
+            grid.Children.Add(texts);
+
+            var take = MakeButton(isCurrent ? "WORKING" : "TAKE JOB", () =>
+            {
+                if (!allowed || isCurrent) return;
+                _owner.ShowToast(_owner.TakeJob(job.Id));
+                RefreshAll();
+            }, accent: allowed && !isCurrent);
+            take.IsEnabled = allowed && !isCurrent;
+            take.VerticalAlignment = VerticalAlignment.Center;
+            take.Margin = new Thickness(0);
+            Grid.SetColumn(take, 2);
+            grid.Children.Add(take);
+
+            card.Child = grid;
+            return card;
         }
 
         // ------------------------------------------------------------------ bag
@@ -697,14 +879,17 @@ namespace TeluzaPets
             systemButtons.Children.Add(MakeButton("Open data folder", () => _owner.OpenSaveFolder()));
             SettingsPanel.Children.Add(systemButtons);
 
-            var reset = MakeButton("Reset progress", () =>
+            var reset = MakeButton("Reset everything", () =>
             {
                 var answer = MessageBox.Show(this,
-                    "Reset " + _owner.Pet.Name + " back to a fresh egg?\n\nThis cannot be undone.",
-                    "Reset progress", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+                    "Start completely over?\n\n" +
+                    _owner.Pet.Name + ", all coins, items, rooms, jobs, achievements and streaks will be erased, " +
+                    "and you will return to the play menu with a brand new egg.\n\nThis cannot be undone.",
+                    "Reset progress", MessageBoxButton.YesNo, MessageBoxImage.Warning,
+                    MessageBoxResult.No);
                 if (answer == MessageBoxResult.Yes)
                 {
-                    Close();               // the welcome screen opens over the pet, not behind this window
+                    Close();               // the play menu opens over the machine, not behind this window
                     _owner.ResetProgress();
                 }
             }, danger: true);

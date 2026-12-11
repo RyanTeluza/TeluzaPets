@@ -35,7 +35,10 @@ namespace TeluzaPets.Core
         public double LastWidth { get; set; }
         public double LastHeight { get; set; }
 
-        /// <summary>Set once the welcome screen has handed out the first egg.</summary>
+        /// <summary>Room background drawn behind the buddy.</summary>
+        public string Room { get; set; } = "room_meadow";
+
+        /// <summary>True once the player has pressed PLAY and seen their buddy this session.</summary>
         public bool Started { get; set; }
         public string PlayerName { get; set; } = "";
 
@@ -113,6 +116,8 @@ namespace TeluzaPets.Core
                         file.Pet.Achieved ??= new();
                         file.Pet.TriedVariants ??= new();
                         file.Pet.RaisedSpecies ??= new();
+                        file.Pet.OwnedRooms ??= new();
+                        if (string.IsNullOrWhiteSpace(file.Settings.Room)) file.Settings.Room = "room_meadow";
                         if (string.IsNullOrWhiteSpace(file.Pet.Variant)) file.Pet.Variant = "natural";
                         file.Settings.Normalize();
                         file.Pet.Clamp();

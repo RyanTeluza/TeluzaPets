@@ -318,12 +318,11 @@ namespace TeluzaPets.UI
                 return;
             }
 
-            dc.DrawRoundedRectangle(night ? _bgNight : _bgDay, null, new Rect(0, 0, w, h), 18, 18);
-
-            if (night)
-            {
-                DrawStars(dc, w, h);
-            }
+            var roomClip = new RectangleGeometry(new Rect(0, 0, w, h), 18, 18);
+            dc.PushClip(roomClip);
+            DrawRoom(dc, w, h, night);
+            if (night) DrawStars(dc, w, h);
+            dc.Pop();
 
             if (_settings.ShowBars) DrawBars(dc, w);
 
@@ -359,6 +358,261 @@ namespace TeluzaPets.UI
 
             DrawFooter(dc, w, h);
         }
+
+
+        // ------------------------------------------------------------------ rooms
+        /// <summary>Which room the buddy lives in: painted behind everything else on the LCD.</summary>
+        private void DrawRoom(DrawingContext dc, double w, double h, bool night)
+        {
+            string room = _settings?.Room ?? "room_meadow";
+            double floor = h * 0.66;
+
+            switch (room)
+            {
+                case "room_cabin": DrawCabin(dc, w, h, night, floor); return;
+                case "room_starship": DrawStarship(dc, w, h, night, floor); return;
+                case "room_aquarium": DrawAquarium(dc, w, h, night, floor); return;
+                case "room_sakura": DrawSakura(dc, w, h, night, floor); return;
+                default:
+                    // the friendly default meadow: soft sky, a couple of rolling hills
+                    dc.DrawRectangle(night
+                        ? Grad("#10233A", "#081420")
+                        : Grad("#123A2C", "#0A2018"), null, new Rect(0, 0, w, h));
+                    double bob = Math.Sin(_t * 0.35) * 3;
+                    dc.DrawEllipse(night ? Hal("#14304A", 200) : Hal("#1B5340", 210), null,
+                        new Point(w * 0.2, h * 0.62 + bob), w * 0.5, h * 0.14);
+                    dc.DrawEllipse(night ? Hal("#1A3C58", 170) : Hal("#226A4E", 180), null,
+                        new Point(w * 0.85, h * 0.68 - bob), w * 0.45, h * 0.12);
+                    // a few little flowers and grass tufts, so the buddy has somewhere to sit
+                    for (int i = 0; i < 7; i++)
+                    {
+                        double fx = w * (0.06 + i * 0.13);
+                        double fy = h * 0.74 + Math.Sin(i * 2.1) * h * 0.03;
+                        string c = i % 3 == 0 ? "#FFD166" : i % 3 == 1 ? "#FFB3C9" : "#BFF6DD";
+                        dc.DrawEllipse(Hal(c, (byte)(night ? 90 : 150)), null, new Point(fx, fy), 1.8, 1.8);
+                    }
+                    return;
+            }
+        }
+
+        private void DrawCabin(DrawingContext dc, double w, double h, bool night, double floor)
+        {
+            // log walls, warm lamp light and a rainy window
+            dc.DrawRectangle(Grad("#3B2A20", "#241A14"), null, new Rect(0, 0, w, h));
+            for (double y = h * 0.06; y < floor; y += h * 0.075)
+                dc.DrawRectangle(Hal("#000000", 46), null, new Rect(0, y, w, 2.5));
+            dc.DrawRectangle(Grad("#4A3427", "#33231A"), null, new Rect(0, floor, w, h - floor));
+            for (double x = -h; x < w; x += w * 0.16)
+            {
+                var plank = new StreamGeometry();
+                using (var c = plank.Open())
+                {
+                    c.BeginFigure(new Point(x, floor), false, false);
+                    c.LineTo(new Point(x + h * 0.22, h), true, false);
+                }
+                plank.Freeze();
+                dc.DrawGeometry(null, new Pen(Hal("#000000", 40), 1.4), plank);
+            }
+            dc.DrawRectangle(Hal("#000000", 70), null, new Rect(0, floor - 1, w, 3));
+
+            // window with rain
+            double wx = w * 0.70, wy = h * 0.16, ww = w * 0.24, wh = h * 0.20;
+            dc.DrawRoundedRectangle(Grad("#1D3550", "#101E2E"), null, new Rect(wx, wy, ww, wh), 3, 3);
+            for (int i = 0; i < 9; i++)
+            {
+                double t = (_t * 0.6 + i * 0.37) % 1;
+                dc.DrawRectangle(Hal("#8FC7E8", 110), null,
+                    new Rect(wx + 3 + (i * 37 % 100) / 100.0 * (ww - 6), wy + t * wh, 1, 3.4));
+            }
+            var frame = new Pen(Hal("#6B4A33", 255), 2.2);
+            dc.DrawRoundedRectangle(null, frame, new Rect(wx, wy, ww, wh), 3, 3);
+            dc.DrawLine(frame, new Point(wx + ww / 2, wy), new Point(wx + ww / 2, wy + wh));
+            dc.DrawLine(frame, new Point(wx, wy + wh / 2), new Point(wx + ww, wy + wh / 2));
+            double lampGlow = night ? 0.55 : 0.28;
+            dc.DrawEllipse(Rad("#FFC27A", (byte)(lampGlow * 255)), null,
+                new Point(wx + ww / 2, wy + wh / 2), ww * 0.42, wh * 0.44);
+            dc.DrawRectangle(Hal("#7A5334", 220), null, new Rect(wx, wy + wh - 1, ww, 3));
+
+            // warm fire glow, low and left
+            double flick = 0.6 + Math.Sin(_t * 7.3) * 0.12 + Math.Sin(_t * 3.1) * 0.08;
+            dc.DrawEllipse(Rad("#FFB066", (byte)(70 * flick)), null,
+                new Point(w * 0.22, floor + h * 0.05), w * 0.20, h * 0.11);
+            dc.DrawRectangle(Hal("#1B120D", 255), null, new Rect(w * 0.09, floor - h * 0.02, w * 0.26, h * 0.10));
+            for (int i = 0; i < 3; i++)
+            {
+                double f = 0.75 + Math.Sin(_t * (5.4 + i) + i * 1.7) * 0.22;
+                dc.DrawEllipse(Rad(i == 0 ? "#FF9A4D" : i == 1 ? "#FFC46B" : "#FFE9A8", (byte)(200 * f)), null,
+                    new Point(w * (0.18 + i * 0.032), floor + h * 0.055 - i * 2), w * (0.014 + i * 0.006), h * (0.026 - i * 0.004));
+            }
+            // a little shelf and a mug
+            dc.DrawRoundedRectangle(Hal("#5A3E2B", 255), null, new Rect(w * 0.06, h * 0.14, w * 0.20, 3), 1.5, 1.5);
+            dc.DrawRoundedRectangle(Hal("#C96F5A", 255), null, new Rect(w * 0.09, h * 0.115, 7, 7), 2, 2);
+            dc.DrawRoundedRectangle(Hal("#7FB7D9", 255), null, new Rect(w * 0.15, h * 0.11, 6, 8), 2, 2);
+        }
+
+        private void DrawStarship(DrawingContext dc, double w, double h, bool night, double floor)
+        {
+            dc.DrawRectangle(Grad("#0D1B2E", "#0A1220"), null, new Rect(0, 0, w, h));
+            // star field drifting slowly
+            for (int i = 0; i < 26; i++)
+            {
+                double sx = (StarX[i] + _t * 0.012) % 1;
+                double a = 0.35 + Math.Sin(_t * 1.4 + StarP[i]) * 0.25;
+                dc.DrawRectangle(Rad("#D6E8FF", (byte)(a * 255)), null,
+                    new Rect(sx * w, StarY[i] * h * 0.8 + 6, StarS[i], StarS[i]));
+            }
+            // planet
+            dc.DrawEllipse(Grad("#5B7FB0", "#2A3E5E"), null, new Point(w * 0.18, h * 0.34), w * 0.11, w * 0.11);
+
+            // the porthole frame over the right shoulder, the pet stands on the deck
+            double px = w * 0.80, py = h * 0.30, pr = w * 0.20;
+            dc.DrawEllipse(Hal("#0B1320", 255), new Pen(Hal("#45607F", 255), 3.2), new Point(px, py), pr, pr);
+            dc.DrawEllipse(null, new Pen(Hal("#2C3F57", 255), 1), new Point(px, py), pr * 0.8, pr * 0.8);
+
+            // console panel
+            dc.DrawRoundedRectangle(Hal("#16222F", 255), new Pen(Hal("#2E455C", 255), 1),
+                new Rect(w * 0.05, floor - h * 0.02, w * 0.36, h * 0.12), 6, 6);
+            for (int i = 0; i < 4; i++)
+            {
+                double blink = 0.45 + Math.Sin(_t * (2.2 + i * 0.8) + i) * 0.45;
+                string col = i % 2 == 0 ? "#7FE7B7" : "#8FD3FF";
+                dc.DrawEllipse(Rad(col, (byte)(blink * 255)), null,
+                    new Point(w * (0.10 + i * 0.065), floor + h * 0.035), 2.4, 2.4);
+            }
+            // deck line
+            dc.DrawRectangle(Hal("#000000", 90), null, new Rect(0, floor, w, 2));
+            dc.DrawRectangle(Grad("#16212E", "#101A24"), null, new Rect(0, floor + 2, w, h - floor));
+        }
+
+        private void DrawAquarium(DrawingContext dc, double w, double h, bool night, double floor)
+        {
+            dc.DrawRectangle(Grad(night ? "#0B2733" : "#0F3A44", night ? "#06151E" : "#0A2A33"), null, new Rect(0, 0, w, h));
+            // light shafts from above
+            for (int i = 0; i < 4; i++)
+            {
+                var beam = new StreamGeometry();
+                using (var c = beam.Open())
+                {
+                    double x = w * (0.12 + i * 0.24) + Math.Sin(_t * 0.4 + i) * 6;
+                    c.BeginFigure(new Point(x, 0), true, true);
+                    c.LineTo(new Point(x + w * 0.07, 0), true, false);
+                    c.LineTo(new Point(x + w * 0.16, floor + h * 0.1), true, false);
+                    c.LineTo(new Point(x + w * 0.01, floor + h * 0.1), true, false);
+                }
+                beam.Freeze();
+                dc.DrawGeometry(Rad("#9BE8FF", 20), null, beam);
+            }
+            // sand
+            dc.DrawRectangle(Grad("#3A3222", "#221E15"), null, new Rect(0, floor, w, h - floor));
+            for (int i = 0; i < 5; i++)
+            {
+                double sway = Math.Sin(_t * (1.1 + i * 0.2) + i) * 4;
+                double bx = w * (0.08 + i * 0.21);
+                var weed = new StreamGeometry();
+                using (var c = weed.Open())
+                {
+                    c.BeginFigure(new Point(bx, h), false, false);
+                    c.BezierTo(new Point(bx + sway, floor + h * 0.04), new Point(bx - sway, floor - h * 0.05),
+                        new Point(bx + sway * 1.6, floor - h * 0.09), true, false);
+                }
+                weed.Freeze();
+                dc.DrawGeometry(null, new Pen(Hal("#3FA88A", 220), 2.4), weed);
+            }
+            // drifting fish
+            for (int i = 0; i < 4; i++)
+            {
+                double t = (_t * (0.06 + i * 0.015) + i * 0.28) % 1;
+                double fx = (i % 2 == 0 ? t : 1 - t) * w;
+                double fy = h * (0.16 + i * 0.11) + Math.Sin(_t * 1.3 + i) * 3;
+                string col = i % 2 == 0 ? "#FFB27A" : "#8FE3C4";
+                dc.DrawEllipse(Hal(col, 190), null, new Point(fx, fy), 4.2, 2.6);
+                var tail = new StreamGeometry();
+                using (var c = tail.Open())
+                {
+                    double dir = i % 2 == 0 ? -1 : 1;
+                    c.BeginFigure(new Point(fx + dir * 4, fy), true, true);
+                    c.LineTo(new Point(fx + dir * 8, fy - 3), true, false);
+                    c.LineTo(new Point(fx + dir * 8, fy + 3), true, false);
+                }
+                tail.Freeze();
+                dc.DrawGeometry(Hal(col, 160), null, tail);
+            }
+            // bubbles
+            for (int i = 0; i < 7; i++)
+            {
+                double t = (_t * 0.22 + i * 0.16) % 1;
+                double bxp = w * (0.15 + (i * 53 % 100) / 100.0 * 0.7) + Math.Sin(_t * 2 + i) * 3;
+                dc.DrawEllipse(null, new Pen(Hal("#BFEFFF", (byte)(140 * (1 - t))), 1),
+                    new Point(bxp, h - t * (h * 0.8)), 1.6 + i % 3, 1.6 + i % 3);
+            }
+            // gravel line
+            dc.DrawRectangle(Hal("#000000", 60), null, new Rect(0, floor, w, 2));
+        }
+
+        private void DrawSakura(DrawingContext dc, double w, double h, bool night, double floor)
+        {
+            dc.DrawRectangle(Grad(night ? "#1A1B33" : "#22304A", night ? "#0E1220" : "#16243A"), null, new Rect(0, 0, w, h));
+            dc.DrawEllipse(Rad("#FFF3E0", night ? (byte)150 : (byte)90), null, new Point(w * 0.78, h * 0.13), 13, 13);
+            // softly lit ground
+            dc.DrawRectangle(Grad("#2B3A36", "#1B2724"), null, new Rect(0, floor, w, h - floor));
+            // branches
+            var branch = new Pen(Hal("#3A2A28", 230), 2.6);
+            dc.DrawGeometry(null, branch, Bezier(
+                new Point(-4, h * 0.10), new Point(w * 0.12, h * 0.14), new Point(w * 0.18, h * 0.20), new Point(w * 0.30, h * 0.17)));
+            dc.DrawGeometry(null, branch, Bezier(
+                new Point(w * 0.02, h * 0.05), new Point(w * 0.14, h * 0.04), new Point(w * 0.22, h * 0.09), new Point(w * 0.34, h * 0.05)));
+            // blossom clusters
+            string[] petalCols = { "#FFC4D6", "#FFB3C9", "#FFE0EA" };
+            for (int i = 0; i < 16; i++)
+            {
+                double bx = w * (0.02 + (i * 37 % 100) / 100.0 * 0.36);
+                double by = h * (0.03 + (i * 61 % 100) / 100.0 * 0.19);
+                dc.DrawEllipse(Hal(petalCols[i % 3], 220), null, new Point(bx, by), 3.4, 3.0);
+            }
+            // drifting petals
+            for (int i = 0; i < 14; i++)
+            {
+                double t = (_t * 0.05 + i * 0.071) % 1;
+                double px = (w * (i * 0.131 % 1.0) + Math.Sin(_t * 0.8 + i) * 16) % w;
+                double py = t * h;
+                double rot = _t * 1.6 + i;
+                var pc = new MatrixTransform(Math.Cos(rot), Math.Sin(rot) * 0.5, -Math.Sin(rot) * 0.5, Math.Cos(rot), 0, 0);
+                dc.PushTransform(pc);
+                dc.DrawEllipse(Hal("#FFC4D6", (byte)(120 + 90 * Math.Sin(i + _t))), null, new Point(px, py), 2.4, 1.4);
+                dc.Pop();
+            }
+            // stone lantern
+            double lx = w * 0.86, ly = floor + h * 0.03;
+            dc.DrawRectangle(Hal("#5A6058", 255), null, new Rect(lx - 4, ly - 12, 8, 12));
+            dc.DrawRoundedRectangle(Hal("#6C756A", 255), null, new Rect(lx - 7, ly - 18, 14, 7), 2, 2);
+            dc.DrawEllipse(Rad("#FFD9A0", night ? (byte)200 : (byte)120), null, new Point(lx, ly - 15), 9, 7);
+        }
+
+        private static StreamGeometry Bezier(Point a, Point b, Point c, Point d)
+        {
+            var g = new StreamGeometry();
+            using (var ctx = g.Open())
+            {
+                ctx.BeginFigure(a, false, false);
+                ctx.BezierTo(b, c, d, true, false);
+            }
+            g.Freeze();
+            return g;
+        }
+
+        private static Brush Grad(string top, string bottom)
+        {
+            var b = new LinearGradientBrush(ColorUtil.Parse(top, Colors.Black), ColorUtil.Parse(bottom, Colors.Black), 90);
+            b.Freeze();
+            return b;
+        }
+
+        private static SolidColorBrush Hal(string hex, byte alpha)
+        {
+            return ColorUtil.WithAlpha(ColorUtil.Parse(hex, Colors.Black), alpha);
+        }
+
+        private static SolidColorBrush Rad(string hex, byte alpha) => Hal(hex, alpha);
 
         private double PetSize(double w, double h)
         {
@@ -685,7 +939,14 @@ namespace TeluzaPets.UI
         }
 
         /// <summary>0 for an egg, 1 as a baby up to 2 for an adult: lets one drawing grow with the pet.</summary>
-        private double StageStep => _pet.StageId == "baby" ? 1 : _pet.StageId == "child" ? 1.5 : _pet.StageId == "egg" ? 0 : 2;
+        private double StageStep => _pet.StageId switch
+        {
+            "egg" => 0,
+            "baby" => 1,
+            "child" => 1.5,
+            "teen" => 1.75,
+            _ => 2
+        };
 
         private void DrawEars(DrawingContext dc, double cx, double cy, double s)
         {
@@ -1186,6 +1447,23 @@ namespace TeluzaPets.UI
 
             var ftLeft = Txt(left, 8, ColorUtil.WithAlpha(mint, 190), FontWeights.Bold);
             dc.DrawText(ftLeft, new Point(12, h - 15));
+
+            // a small job tag floats above the name, so you can see the buddy is at work
+            var job = GameData.JobOf(_pet.JobId);
+            if (job != null && GameData.CanWork(_pet.StageId))
+            {
+                bool sleeping = _pet.Asleep;
+                string tag = job.Icon + "  " + job.Name.ToUpperInvariant();
+                var ftJob = Txt(tag, 7, ColorUtil.WithAlpha(ColorUtil.Parse(job.Color, Colors.White), (byte)(sleeping ? 150 : 225)), FontWeights.Bold);
+                double tw = ftJob.Width + 14, th = 14;
+                double tx = 12, ty = h - 15 - th - 4;
+                var col = ColorUtil.Parse(job.Color, Colors.White);
+                dc.DrawRoundedRectangle(
+                    ColorUtil.WithAlpha(ColorUtil.Parse("#08170F", Colors.Black), 200),
+                    new Pen(ColorUtil.WithAlpha(col, sleeping ? (byte)90 : (byte)170), 1),
+                    new Rect(tx, ty, tw, th), 7, 7);
+                dc.DrawText(ftJob, new Point(tx + 7, ty + (th - ftJob.Height) / 2));
+            }
 
             var ftRight = Txt("\u25CE " + _pet.Coins, 8, ColorUtil.WithAlpha(ColorUtil.Parse("#FFD166", Colors.Gold), 210), FontWeights.Bold);
             dc.DrawText(ftRight, new Point(w - 12 - ftRight.Width, h - 15));

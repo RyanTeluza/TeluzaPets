@@ -114,6 +114,7 @@ namespace TeluzaPets
             if (!_save.Powered && Pet.Asleep) Pet.ToggleSleep(DateTime.UtcNow);
             Powered = _save.Powered;
             ApplyAudio();
+            UpdateMuteVisual();
             BuildTray();
             BuildContextMenu();
             ApplyWindowScale();
@@ -149,22 +150,49 @@ namespace TeluzaPets
 
 
 
-                if (_shotPath != null) RunScreenshot();
+                if (_selfTest) RunSelfTest();
+                else if (_shotPath != null) RunScreenshot();
                 else if (_shotWelcome) ShowWelcomeCapture();
                 else if (!_demo) _ = CheckForUpdatesQuietlyAsync();
             };
 
-            // the welcome screen greets you on every launch: pick the egg, name the buddy, hear the tune
-            if (!_demo && !_selfTest && _shotPath == null && !_shotWelcome)
+            // a fresh buddy always starts at the little play menu: press play, roll the egg, meet them
+            if (!HasBuddyInProgress)
             {
                 _timer.Stop();
-                Loaded += (_, __) => ShowWelcome();
+                Loaded += (_, __) => ShowPlayGate();
             }
+        }
+
+        /// <summary>A buddy is "in progress" once a player has started one and it is not still an untouched egg.</summary>
+        public bool HasBuddyInProgress =>
+            Settings.Started && !_resetPending && (!Pet.IsEgg || Pet.Hatches >= 1);
+
+        /// <summary>Fresh egg ready to be rolled once the player presses play.</summary>
+        public void RollEggAtGate()
+        {
+            var (species, variant) = RollStartingBuddy();
+            var fresh = new PetState
+            {
+                Name = SuggestName(species),
+                Species = species,
+                Variant = variant,
+                BornUnix = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+                LastTickUnix = DateTimeOffset.UtcNow.ToUnixTimeSeconds()
+            };
+            SeedStarter(fresh);
+            _save.Pet = fresh;
+            PetCanvas.Bind(Pet, Settings);
+            PetCanvas.RefreshTheme();
+            PetCanvas.ResetForNewPet();
+            _lastStage = Pet.StageId;
+            SaveNow();
         }
 
         // ------------------------------------------------------------------ welcome
         private bool _started;
         private bool _welcomeShown;
+        private bool _resetPending;
 
         private void ShowWelcome()
         {
@@ -184,10 +212,53 @@ namespace TeluzaPets
                 UpdateHud();
                 SaveNow();
                 _menu?.RefreshAll();
+                StartScreenMusic();
             };
             start.ShowDialog();
             _welcomeShown = false;   // a reset can open it again later
         }
+
+        // ------------------------------------------------------------------ the front door
+        /// <summary>
+        /// A fresh buddy is waiting: show the little play menu first. Pressing play rolls the egg,
+        /// then the buddy appears. Nothing here touches an existing save.
+        /// </summary>
+        public void ShowPlayGate()
+        {
+            _gateOpen = true;
+            _menu?.Close();
+            var gate = new PlayWindow(this);
+            PlayWindow.Current = gate;
+            gate.Closed += (_, __) =>
+            {
+                _gateOpen = false;
+                PlayWindow.Current = null;
+                if (gate.Playing)
+                {
+                    // the egg is rolled; show it on the pet screen from now on
+                    _started = true;
+                    _welcomeShown = false;
+                    _resetPending = false;
+                    PetCanvas.Bind(Pet, Settings);
+                    PetCanvas.Rebind();
+                    _lastFrame = DateTime.Now;
+                    _lastStage = Pet.StageId;
+                    UpdateHud();
+                    SaveNow();
+                    _menu?.RefreshAll();
+                }
+
+                // the timer only runs once somebody is actually looking at a buddy
+                if (!_gateOpen && _powered && _started && !_welcomeShown) _timer.Start();
+                StartScreenMusic();
+            };
+            gate.Show();
+        }
+
+        private bool _gateOpen;
+
+        /// <summary>True when the little machine is showing the play menu instead of a buddy.</summary>
+        public bool GateOpen => _gateOpen;
 
         /// <summary>A random buddy for the egg. Every species is equally likely, so is every colourway.</summary>
         public (string Species, string Variant) RollStartingBuddy()
@@ -249,6 +320,9 @@ namespace TeluzaPets
                 else if (args[i] == "--species" && i + 1 < args.Length) _demoSpecies = args[++i];
                 else if (args[i] == "--stage" && i + 1 < args.Length) _demoStage = args[++i];
                 else if (args[i] == "--sleep") _demoSleep = true;
+                else if (args[i] == "--room" && i + 1 < args.Length) _demoRoom = args[++i];
+                else if (args[i] == "--shot-gate") _shotGate = true;
+                else if (args[i] == "--job") _demoJob = true;
             }
         }
 
@@ -256,11 +330,15 @@ namespace TeluzaPets
         private string? _demoSpecies;
         private string? _demoStage;
         private bool _demoSleep;
+        private string? _demoRoom;
+        private bool _shotGate;
+        private bool _demoJob;
 
         private static double AgeForStage(string? stage) => stage switch
         {
             "baby" => GameData.EggSeconds + 120,
             "child" => GameData.BabySeconds + 300,
+            "teen" => GameData.TeenSeconds + 300,
             _ => 4200
         };
 
@@ -288,6 +366,15 @@ namespace TeluzaPets
             };
             f.Pet.Achieved.Add("first_meal");
             f.Pet.Achieved.Add("rich");
+            if (_demoStage == "teen" || _demoStage == "adult" || _demoJob)
+            {
+                f.Pet.JobId = _demoStage == "adult" ? "cafe" : "lemonade";
+                f.Pet.JobStartedUnix = DateTimeOffset.UtcNow.ToUnixTimeSeconds() - 2400;
+                f.Pet.JobsTaken = 1;
+                f.Pet.JobCoinsEarned = 46;
+            }
+            f.Pet.OwnedRooms.Add("room_cabin");
+            if (_demoRoom != null) f.Settings.Room = "room_" + _demoRoom;
             f.Pet.Inventory["berry"] = 3;
             f.Pet.Inventory["sushi"] = 1;
             f.Pet.Inventory["cake"] = 2;
@@ -304,6 +391,8 @@ namespace TeluzaPets
             pet.Inventory["berry"] = 3;
             pet.Inventory["kibble"] = 2;
             pet.Inventory["soap"] = 1;
+            // a rolled egg is not an untouched save any more
+            pet.Hatches = 1;
         }
 
         // ------------------------------------------------------------------ frame
@@ -329,6 +418,7 @@ namespace TeluzaPets
             if ((now - _lastHud).TotalMilliseconds > 400)
             {
                 UpdateHud();
+                if (_powered && !_welcomeShown && !Sound.ScreenMusicWanted) Sound.StartScreenMusic();
                 Sound.KeepMusicAlive();   // if anything cut the tune short, pick it back up
                 _lastHud = now;
             }
@@ -482,9 +572,43 @@ namespace TeluzaPets
 
         // ------------------------------------------------------------------ window
         /// <summary>Hands the audio levels to the synthesizer, so sliders take effect immediately.</summary>
-        public void ApplyAudio()
+        public void ApplyAudio(bool persist = false)
         {
             Sound.Apply(Settings.AudioMix);
+            UpdateMuteVisual();
+            if (persist) SaveNow();
+        }
+
+        /// <summary>The little switch under the menu cap: silences everything, music included.</summary>
+        private void OnMuteClick(object sender, RoutedEventArgs e)
+        {
+            bool muted = !Settings.Muted;
+            Settings.Muted = muted;
+            ApplyAudio(persist: true);
+            if (muted)
+            {
+                PetCanvas.ShowMessage("shh… music off", 1.8);
+            }
+            else
+            {
+                Sound.Play("tap", SoundOn);
+                Sound.StartMusic();
+                PetCanvas.ShowMessage("♪ music on", 1.8);
+            }
+            RebuildTrayMenu();
+        }
+
+        private void UpdateMuteVisual()
+        {
+            bool muted = Settings.Muted;
+            var on = MuteButton.Template?.FindName("MuteGlyph", MuteButton) as TextBlock;
+            var off = MuteButton.Template?.FindName("MuteGlyphOff", MuteButton) as TextBlock;
+            var slash = MuteButton.Template?.FindName("MuteSlash", MuteButton) as System.Windows.Shapes.Path;
+            var label = MuteButton.Template?.FindName("MuteLabel", MuteButton) as TextBlock;
+            if (on != null) on.Visibility = muted ? Visibility.Collapsed : Visibility.Visible;
+            if (off != null) off.Visibility = muted ? Visibility.Visible : Visibility.Collapsed;
+            if (slash != null) slash.Visibility = muted ? Visibility.Visible : Visibility.Collapsed;
+            MuteButton.ToolTip = muted ? "Music on" : "Music off";
         }
 
         public void AuditionEffects()
@@ -574,9 +698,12 @@ namespace TeluzaPets
             double scale = Math.Clamp(Settings.WindowScale, AppSettings.MinScale, AppSettings.MaxScale);
             double w = DeviceShell.BaseWidth * scale;
             double h = DeviceShell.BaseHeight * scale;
+            ApplyLayoutScale();
+            ApplyScreenShape();
             if (Math.Abs(Width - w) < 0.5 && Math.Abs(Height - h) < 0.5) return;
 
             double cx = Left + Width / 2, cy = Top + Height / 2;
+            ApplyStageScale();
             Width = w;
             Height = h;
             if (IsLoaded)
@@ -595,6 +722,58 @@ namespace TeluzaPets
             ApplyWindowScale();
             SaveWindowPosition();
             if (persist) SaveNow();
+        }
+
+        /// <summary>
+        /// The LCD is a window cut through the case, so it takes the case's egg outline:
+        /// rounded everywhere, with the two long corner sweeps at top and bottom.
+        /// </summary>
+        /// <summary>Keeps the plates' layout shifts proportional when the case changes size.</summary>
+        private void ApplyLayoutScale()
+        {
+            double scale = Math.Clamp(Settings.WindowScale, AppSettings.MinScale, AppSettings.MaxScale);
+            ScreenBezel.Padding = new Thickness(2 + 2 * scale);
+            double lift = 16 + 14 * (1 - scale);
+            ButtonRow.Margin = new Thickness(46, 0, 46, lift);
+        }
+
+        /// <summary>Called once the case has been measured, so the screen cut has real numbers to work with.</summary>
+        private void OnDeviceSized(object sender, SizeChangedEventArgs e)
+        {
+            ApplyScreenShape();
+            ApplyLayoutScale();
+        }
+
+        /// <summary>
+        /// The LCD is a window cut into the case, so it follows the case's own egg outline.
+        /// Everything is measured from the shell, so the cut stays exact at any window size.
+        /// </summary>
+        private void ApplyScreenShape()
+        {
+            double u = Device.ActualWidth, v = Device.ActualHeight;
+            if (u < 40 || v < 40) return;
+
+            var origin = ScreenBezel.TranslatePoint(new Point(0, 0), Device);
+            ScreenBezel.ClipToBounds = false;
+
+            // the bezel may spill a hair past the case, so clip it to the plastic
+            var bezel = DeviceShell.Rim(u, v).Clone();
+            bezel.Transform = new TranslateTransform(-origin.X, -origin.Y);
+            bezel.Freeze();
+            ScreenBezel.Clip = bezel;
+
+            // the glass: a soft rounded rectangle, so the readouts stay clear of the corner sweeps
+            double gw = ScreenGlass.ActualWidth, gh = ScreenGlass.ActualHeight;
+            if (gw < 20 || gh < 20) return;
+            ScreenGlass.Clip = new RectangleGeometry(new Rect(0, 0, gw, gh), 17, 17);
+        }
+
+        /// <summary>Keeps the device's proportions: the whole shell is drawn at its base size, then scaled.</summary>
+        private void ApplyStageScale()
+        {
+            double scale = Math.Clamp(Settings.WindowScale, AppSettings.MinScale, AppSettings.MaxScale);
+            Stage.Width = DeviceShell.BaseWidth * scale;
+            Stage.Height = DeviceShell.BaseHeight * scale;
         }
 
         public void StepWindowScale(double delta)
@@ -888,6 +1067,20 @@ namespace TeluzaPets
             PetCanvas.PowerOff = !_powered;
             _save.Powered = _powered;
             AfterAction();
+
+            if (!_powered)
+            {
+                // the little screen goes dark: so does the play menu
+                PlayWindow.Current?.QuietClose();
+            }
+            else if (!HasBuddyInProgress)
+            {
+                // switching on with nothing going on shows the front door again
+                _timer.Stop();
+                _welcomeShown = false;
+                ShowPlayGate();
+            }
+
             return msg;
         }
 
@@ -1017,15 +1210,98 @@ namespace TeluzaPets
         {
             if (item.Kind == ItemKind.Toy && Pet.Inventory.ContainsKey(item.Id))
                 return "You already own " + item.Name + ".";
+            if (item.Kind == ItemKind.Decor && Pet.OwnedRooms.Contains(item.Id))
+                return "You already have that room. Try it on in Looks.";
             if (Pet.Coins < item.Price)
                 return "Not enough coins. Play together to earn more!";
 
             Pet.Coins -= item.Price;
+
+            if (item.Kind == ItemKind.Decor)
+            {
+                Pet.OwnedRooms.Add(item.Id);
+                Settings.Room = item.Id;
+                Sound.Play("achieve", SoundOn);
+                PetCanvas.RefreshTheme();
+                PetCanvas.ShowMessage("New room: " + item.Name + "!", 3);
+                AfterAction();
+                return "Bought " + item.Name + " \u2014 your buddy moved right in.";
+            }
+
             Pet.Inventory[item.Id] = Pet.Inventory.TryGetValue(item.Id, out var n) ? n + 1 : 1;
             Sound.Play("coin", SoundOn);
             PetCanvas.ShowMessage("Bought " + item.Name + "!", 2.5);
             AfterAction();
             return "Bought " + item.Name + " for " + item.Price + " \u25CE.";
+        }
+
+        // ------------------------------------------------------------------ rooms
+        /// <summary>Every room the buddy can live in: the free meadow plus anything bought.</summary>
+        public List<ItemDef> OwnedRooms()
+        {
+            var rooms = new List<ItemDef>();
+            foreach (var item in GameData.DecorItems())
+            {
+                if (item.Price == 0 || Pet.OwnedRooms.Contains(item.Id)) rooms.Add(item);
+            }
+            return rooms;
+        }
+
+        /// <summary>Moves the buddy into a room they own.</summary>
+        public string SetRoom(string id)
+        {
+            var item = GameData.FindItem(id);
+            if (item == null || item.Kind != ItemKind.Decor) return "That room is a mystery.";
+            if (item.Price > 0 && !Pet.OwnedRooms.Contains(id)) return "Buy that room in the shop first.";
+            Settings.Room = id;
+            PetCanvas.RefreshTheme();
+            Sound.Play("tap", SoundOn);
+            PetCanvas.ShowMessage(item.Name, 2.2);
+            AfterAction();
+            return "Moved into " + item.Name + ".";
+        }
+
+        // ------------------------------------------------------------------ jobs
+        /// <summary>What the buddy does for money, if anything.</summary>
+        public JobDef? CurrentJob => GameData.JobOf(Pet.JobId);
+
+        public bool CanTakeJob => GameData.CanWork(Pet.StageId) && !Pet.IsEgg;
+
+        public string TakeJob(string id)
+        {
+            var job = GameData.JobOf(id);
+            if (job == null) return "That job does not exist.";
+            if (!CanTakeJob) return "Only teens and adults can work. Let them grow a little first.";
+            if (job.Stage == "adult" && Pet.StageId != "adult") return "That job is for grown-ups.";
+
+            Pet.JobId = job.Id;
+            Pet.JobStartedUnix = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            Pet.JobsTaken++;
+            PetCanvas.ShowMessage("New job: " + job.Name, 3);
+            Sound.Play("achieve", SoundOn);
+            AfterAction();
+            return "Started as a " + job.Name + " \u2014 " + job.PayPerHour + " \u25CE an hour.";
+        }
+
+        public string QuitJob()
+        {
+            if (string.IsNullOrEmpty(Pet.JobId)) return "No job at the moment.";
+            var job = CurrentJob;
+            Pet.JobId = "";
+            PetCanvas.ShowMessage("Quit " + (job?.Name ?? "the job"), 2.4);
+            Sound.Play("tap", SoundOn);
+            AfterAction();
+            return "Quit " + (job?.Name ?? "the job") + ".";
+        }
+
+        /// <summary>A friendly line about how work is going, for the job card.</summary>
+        public string JobStatusLine()
+        {
+            var job = CurrentJob;
+            if (job == null) return CanTakeJob ? "Not working right now." : "Too little to work yet.";
+            if (!GameData.CanWork(Pet.StageId)) return "Too little to work.";
+            double hours = Math.Max(0, (DateTimeOffset.UtcNow.ToUnixTimeSeconds() - Pet.JobStartedUnix) / 3600.0);
+            return job.Name + " \u00B7 " + job.PayPerHour + "\u25CE/h \u00B7 " + GameData.FormatAge(hours * 3600) + " on the job";
         }
 
         public string DoClean()
@@ -1106,6 +1382,9 @@ namespace TeluzaPets
             };
             SeedStarter(_save.Pet);
             _save.Pet.Coins = 30;
+            _save.Settings.Started = true;
+            _started = true;
+            _resetPending = false;
 
             PetCanvas.Bind(Pet, Settings);
             PetCanvas.ResetForNewPet();
@@ -1115,26 +1394,48 @@ namespace TeluzaPets
             AfterAction();
         }
 
-        /// <summary>Wipes the buddy and opens the welcome screen, so a brand new random egg is waiting there.</summary>
+        /// <summary>
+        /// Wipes absolutely everything — buddy, coins, items, rooms, jobs, achievements, streaks —
+        /// and drops back to the little "press play" menu, exactly like a first launch.
+        /// </summary>
         public void ResetProgress()
         {
+            _timer.Stop();
+            _welcomeShown = false;
+            _started = false;
+            _resetPending = true;
+
+            // a completely fresh buddy, not carrying a single stat from the old one
             _save.Pet = new PetState
             {
                 Name = "Egg",
                 BornUnix = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
                 LastTickUnix = DateTimeOffset.UtcNow.ToUnixTimeSeconds()
             };
-            SeedStarter(_save.Pet);
-            _save.Pet.Coins = 30;
+
+            // and a fresh set of settings, keeping only where the little machine sits on screen
+            double left = Settings.Left, top = Settings.Top;
+            bool hasPosition = Settings.HasPosition;
+            double scale = Settings.WindowScale;
+            _save.Settings = new AppSettings
+            {
+                HasPosition = hasPosition,
+                Left = left,
+                Top = top,
+                WindowScale = scale
+            };
 
             PetCanvas.Bind(Pet, Settings);
             PetCanvas.ResetForNewPet();
             _lastStage = Pet.StageId;
-            AfterAction();
+            PetCanvas.RefreshTheme();
+            UpdateHud();
+            RebuildTrayMenu();
+            _menu?.RefreshAll();
+            SaveNow();
 
-            // 1.0.0 saves already passed the welcome screen once, so Started alone no longer gates it
-            _timer.Stop();
-            ShowWelcome();
+            // back to the front door: press play to meet a brand new egg
+            ShowPlayGate();
         }
 
         public void ShowToast(string text) => PetCanvas.ShowMessage(text, 3);
@@ -1561,6 +1862,14 @@ namespace TeluzaPets
             Show();
             ClampToScreen();
             Activate();
+            StartScreenMusic();
+        }
+
+        /// <summary>The buddy screen has its own endless tune (only while the case is on and the welcome is closed).</summary>
+        public void StartScreenMusic()
+        {
+            if (!_powered || !_welcomeShown) Sound.StartMusic("menu-music", false);
+            else Sound.StartScreenMusic();
         }
 
         public void HideToTray()
@@ -1688,6 +1997,8 @@ namespace TeluzaPets
         }
 
         // ------------------------------------------------------------------ self test
+        private static string PhotoWage(double v) => v.ToString("0.00");
+
         private async void RunSelfTest()
         {
             var results = new List<string>();
@@ -1737,6 +2048,19 @@ namespace TeluzaPets
                 Pet.AgeSeconds = GameData.BabySeconds + 10;
                 await Task.Delay(420);
                 Step("grow to child", () => Pet.StageId + " / " + Pet.StageName);
+
+                Pet.AgeSeconds = GameData.TeenSeconds + 10;
+                await Task.Delay(420);
+                Step("grow to teen", () => Pet.StageId + " / " + Pet.StageName);
+                Step("jobs open", () => GameData.JobsFor(Pet.StageId).Count + " jobs, can take=" + (CanTakeJob ? "yes" : "no"));
+                Step("take job", () => { TakeJob("lemonade"); return Pet.JobId + " wages=" + PhotoWage(Pet.JobWages); });
+                Step("wage tick", () =>
+                {
+                    Pet.LastTickUnix = DateTimeOffset.UtcNow.AddMinutes(-60).ToUnixTimeSeconds();
+                    Pet.Tick(DateTime.UtcNow);
+                    return "earned=" + Pet.JobCoinsEarned + " coins=" + Pet.Coins;
+                });
+                Step("quit job", () => { QuitJob(); return Pet.JobId == "" ? "none" : Pet.JobId; });
 
                 Pet.AgeSeconds = GameData.ChildSeconds + 10;
                 await Task.Delay(420);
@@ -1847,6 +2171,20 @@ namespace TeluzaPets
                 }
 
 
+                if (_shotGate)
+                {
+                    try
+                    {
+                        var gate = new PlayWindow(this);
+                        gate.Show();
+                        gate.UpdateLayout();
+                        await Task.Delay(900);
+                        CaptureWindow(gate, _shotPath.Replace(".png", "-gate.png"));
+                        gate.Close();
+                    }
+                    catch (Exception ex) { SaveManager.Log("gate shot failed: " + ex); }
+                }
+
                 if (_shotOff) TogglePower();
                 await Task.Delay(1800); // let the power-down fade finish
 
@@ -1855,6 +2193,16 @@ namespace TeluzaPets
                 PetCanvas.Advance(0.2);
                 UpdateLayout();
                 await Task.Delay(120);
+
+                try
+                {
+                    System.IO.File.WriteAllText(System.IO.Path.Combine(System.IO.Path.GetDirectoryName(_shotPath) ?? ".", "layout.txt"),
+                        $"window={ActualWidth}x{ActualHeight} stage={Stage.ActualWidth}x{Stage.ActualHeight} " +
+                        $"drag={DragPanel.ActualWidth}x{DragPanel.ActualHeight} device={Device.ActualWidth}x{Device.ActualHeight} " +
+                        $"bezel={ScreenBezel.ActualWidth}x{ScreenBezel.ActualHeight} glass={ScreenGlass.ActualWidth}x{ScreenGlass.ActualHeight} " +
+                        $"scale={Settings.WindowScale}");
+                }
+                catch { }
 
                 CaptureTo(_shotPath);
 
@@ -1868,7 +2216,7 @@ namespace TeluzaPets
 
                     if (_shotTabs && _menu != null)
                     {
-                        foreach (var tab in new[] { "Shop", "Bag", "Status", "Looks", "Arcade", "Settings", "About" })
+                        foreach (var tab in new[] { "Shop", "Bag", "Jobs", "Status", "Looks", "Arcade", "Settings", "About" })
                         {
                             _menu.ShowTab(tab);
                             _menu.RefreshAll();

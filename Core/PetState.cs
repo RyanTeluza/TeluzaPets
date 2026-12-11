@@ -48,7 +48,18 @@ namespace TeluzaPets.Core
         public int MiniWins { get; set; }
         public int BestScore { get; set; }
         public int TotalCoinsEarned { get; set; }
+
+        // ---- working life
+        /// <summary>job the buddy is holding down, or empty</summary>
+        public string JobId { get; set; } = "";
+        public long JobStartedUnix { get; set; }
+        /// <summary>fractional wages waiting to round up into a coin</summary>
+        public double JobWages { get; set; }
+        public int JobCoinsEarned { get; set; }
+        public int JobsTaken { get; set; }
         public List<string> TriedVariants { get; set; } = new();
+        /// <summary>room backgrounds that have been bought (the meadow is always free)</summary>
+        public List<string> OwnedRooms { get; set; } = new();
         public List<string> RaisedSpecies { get; set; } = new();
 
         public Dictionary<string, int> Inventory { get; set; } = new();
@@ -120,6 +131,23 @@ namespace TeluzaPets.Core
             if (Asleep) Energy += 7.5 * m;
             else Energy -= 0.30 * m;
 
+            // wages tick in while the buddy is on shift, softened by how well they are doing
+            var job = GameData.JobOf(JobId);
+            if (job != null && GameData.CanWork(StageId))
+            {
+                double worked = Math.Min(delta, GameData.MaxJobHours * 3600);
+                double happy = (Fullness > 35 && Joy > 35 && !Sick) ? 1.0 : 0.55;
+                double shift = Math.Min(worked, 3600) / 3600.0 * job.ShiftBonus;
+                JobWages += (worked / 3600.0) * job.PayPerHour * happy + shift * happy;
+                int paid = (int)JobWages;
+                if (paid > 0)
+                {
+                    JobWages -= paid;
+                    Coins += paid;
+                    JobCoinsEarned += paid;
+                    TotalCoinsEarned += paid;
+                }
+            }
             bool neglected = Fullness < 15 || Hygiene < 15 || Joy < 10;
             if (Sick) Health -= 0.55 * m;
             else if (neglected) Health -= 0.30 * m;
@@ -199,6 +227,8 @@ namespace TeluzaPets.Core
             Try("nightowl", localNow.Hour >= 0 && localNow.Hour < 4 && Pettings > 0);
             Try("earlybird", localNow.Hour >= 5 && localNow.Hour < 7 && Pettings > 0);
             Try("survivor", CuredOnce);
+            Try("first_job", JobsTaken >= 1);
+            Try("wages", JobCoinsEarned >= 500);
             Try("bestfriend", Pettings >= 100);
             Try("soulmate", Pettings >= 500);
 
@@ -213,6 +243,7 @@ namespace TeluzaPets.Core
             Try("highscore", BestScore >= 25);
             Try("variants", TriedVariants.Count >= 4);
             Try("catalog", RaisedSpecies.Count >= 3);
+            Try("decorator", OwnedRooms.Count >= 1);
 
             // every unlock pays out once, on the spot
             foreach (var def in unlocked) Coins += def.Reward;

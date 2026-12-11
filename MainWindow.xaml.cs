@@ -53,6 +53,9 @@ namespace TeluzaPets
         private bool _suppressSave;
         private string? _shotPath;
         private bool _shotMenu;
+        private bool _shotWelcome;
+        private bool _shotArcade;
+
         private bool _shotTabs;
         private bool _shotPicker;
         private bool _night;
@@ -72,12 +75,14 @@ namespace TeluzaPets
             if (_demo || _selfTest)
             {
                 _save = BuildDemoSave();
+
             }
             else
             {
                 _save = SaveManager.Load(out bool isNew);
                 _save.Settings.Normalize();
                 _save.Settings.ClickThrough = false;
+
                 if (isNew)
                 {
                     SeedStarter(_save.Pet);
@@ -86,6 +91,7 @@ namespace TeluzaPets
                     SaveManager.Save(_save);
                 }
             }
+
 
             double offlineMinutes = 0;
             if (!_demo && !_selfTest)
@@ -104,10 +110,13 @@ namespace TeluzaPets
 
             Icon = AppIcon.ToImageSource(_appIcon);
             ApplyWindowSettings();
+            _started = _save.Settings.Started || _demo || _selfTest;
             if (!_save.Powered && Pet.Asleep) Pet.ToggleSleep(DateTime.UtcNow);
             Powered = _save.Powered;
+            ApplyAudio();
             BuildTray();
             BuildContextMenu();
+            ApplyWindowScale();
             PositionWindow();
             UpdateHud();
 
@@ -137,21 +146,81 @@ namespace TeluzaPets
                     // asleep on the standby screen: a quiet Zzz over the dark glass
                     PetCanvas.ShowMessage("z z Z", 7);
                 }
+
+
                 if (_shotPath != null) RunScreenshot();
-                else if (_selfTest) RunSelfTest();
+                else if (_shotWelcome) ShowWelcomeCapture();
                 else if (!_demo) _ = CheckForUpdatesQuietlyAsync();
             };
+
+            // the welcome screen plays a little tune, so the pet stays quiet until it is done
+            if (!_demo && !_selfTest && !_started)
+            {
+                _timer.Stop();
+                Loaded += (_, __) => ShowWelcome();
+            }
+        }
+
+        // ------------------------------------------------------------------ welcome
+        private bool _started;
+        private bool _welcomeShown;
+
+        private void ShowWelcome()
+        {
+            if (_welcomeShown) return;
+            _welcomeShown = true;
+            var start = new StartWindow(this);
+            start.Closed += (_, __) =>
+            {
+                if (!start.Started) start.StartGame();
+                _started = true;
+                PetCanvas.Rebind();
+                _lastFrame = DateTime.Now;
+                _lastStage = Pet.StageId;
+                _timer.Start();
+                UpdateHud();
+                SaveNow();
+                _menu?.RefreshAll();
+            };
+            start.ShowDialog();
+        }
+
+        /// <summary>A random buddy for the egg. Every species is equally likely, so is every colourway.</summary>
+        public (string Species, string Variant) RollStartingBuddy()
+        {
+            var ids = GameData.Species.Keys.OrderBy(k => k).ToList();
+            string species = ids.Count == 0 ? "mochi" : ids[_rnd.Next(ids.Count)];
+            var variant = Looks.All[_rnd.Next(Looks.All.Length)].Id;
+            return (species, variant);
+        }
+
+        /// <summary>A friendly default name for a fresh buddy.</summary>
+        public string SuggestName(string speciesId)
+        {
+            var names = speciesId switch
+            {
+                "neko" => new[] { "Miso", "Neko", "Whiskers", "Mitts", "Sora" },
+                "usagi" => new[] { "Mochi", "Usagi", "Bunbun", "Cream", "Hoppity" },
+                "drago" => new[] { "Drago", "Ember", "Puff", "Sprout", "Ryu" },
+                "piyo" => new[] { "Piyo", "Chirp", "Peep", "Sunny", "Tweet" },
+                _ => new[] { "Mochi", "Pudding", "Boba", "Squish", "Tofu" }
+            };
+            return names[_rnd.Next(names.Length)];
         }
 
         private void ParseArgs()
         {
             var args = Environment.GetCommandLineArgs();
+
             for (int i = 1; i < args.Length; i++)
             {
+
                 if (args[i] == "--demo") _demo = true;
                 else if (args[i] == "--shot" && i + 1 < args.Length)
                 {
-                    _shotPath = args[++i];
+                    string shotArg = args[++i];
+                    // a stray quote from a launcher can hide in there; keep only a clean path
+                    _shotPath = shotArg;
                 }
                 else if (args[i] == "--icon" && i + 1 < args.Length)
                 {
@@ -165,10 +234,13 @@ namespace TeluzaPets
                     return;
                 }
                 else if (args[i] == "--shot-menu") _shotMenu = true;
+                else if (args[i] == "--shot-welcome") _shotWelcome = true;
+                else if (args[i] == "--shot-arcade") _shotArcade = true;
                 else if (args[i] == "--shot-tabs") { _shotMenu = true; _shotTabs = true; }
                 else if (args[i] == "--shot-picker") _shotPicker = true;
                 else if (args[i] == "--night") _night = true;
-            else if (args[i] == "--shot-off") _shotOff = true;
+                else if (args[i] == "--shot-off") _shotOff = true;
+
                 else if (args[i] == "--selftest") _selfTest = true;
                 else if (args[i] == "--species" && i + 1 < args.Length) _demoSpecies = args[++i];
                 else if (args[i] == "--stage" && i + 1 < args.Length) _demoStage = args[++i];
@@ -240,6 +312,7 @@ namespace TeluzaPets
             if (!_demo) Pet.Tick(DateTime.UtcNow);
             PetCanvas.Advance(dt);
             Shell.Advance(dt);
+            AdvanceArcade(dt);
 
             string stage = Pet.StageId;
             if (stage != _lastStage)
@@ -403,6 +476,25 @@ namespace TeluzaPets
         }
 
         // ------------------------------------------------------------------ window
+        /// <summary>Hands the audio levels to the synthesizer, so sliders take effect immediately.</summary>
+        public void ApplyAudio()
+        {
+            Sound.Apply(Settings.AudioMix);
+        }
+
+        public void AuditionEffects()
+        {
+            ApplyAudio();
+            Sound.Play("achieve", true);
+        }
+
+        public void AuditionMusic()
+        {
+            ApplyAudio();
+            Sound.StopMusic();
+            Sound.StartMusic();
+        }
+
         public void ApplyWindowSettings()
         {
             Topmost = Settings.AlwaysOnTop;
@@ -454,8 +546,9 @@ namespace TeluzaPets
         {
             if (Settings.HasPosition && Settings.Left > -10000 && Settings.Top > -10000)
             {
-                Left = Settings.Left;
-                Top = Settings.Top;
+                // keep the centre of the device where you left it, even if it was resized
+                Left = Settings.Left + (Settings.LastWidth > 0 ? (Settings.LastWidth - Width) / 2 : 0);
+                Top = Settings.Top + (Settings.LastHeight > 0 ? (Settings.LastHeight - Height) / 2 : 0);
             }
             else
             {
@@ -464,6 +557,84 @@ namespace TeluzaPets
                 Top = wa.Bottom - Height - 40;
             }
         }
+
+        // ------------------------------------------------------------------ resize
+        private bool _resizing;
+        private Point _resizeStart;
+        private double _resizeW, _resizeH;
+
+        /// <summary>Applies the stored window scale, keeping the device centred where it was.</summary>
+        public void ApplyWindowScale()
+        {
+            double scale = Math.Clamp(Settings.WindowScale, AppSettings.MinScale, AppSettings.MaxScale);
+            double w = DeviceShell.BaseWidth * scale;
+            double h = DeviceShell.BaseHeight * scale;
+            if (Math.Abs(Width - w) < 0.5 && Math.Abs(Height - h) < 0.5) return;
+
+            double cx = Left + Width / 2, cy = Top + Height / 2;
+            Width = w;
+            Height = h;
+            if (IsLoaded)
+            {
+                Left = cx - w / 2;
+                Top = cy - h / 2;
+                ClampToScreen();
+            }
+            PetCanvas.InvalidateVisual();
+            Shell.InvalidateVisual();
+        }
+
+        public void SetWindowScale(double scale, bool persist = true)
+        {
+            Settings.WindowScale = Math.Clamp(scale, AppSettings.MinScale, AppSettings.MaxScale);
+            ApplyWindowScale();
+            SaveWindowPosition();
+            if (persist) SaveNow();
+        }
+
+        public void StepWindowScale(double delta)
+        {
+            SetWindowScale(Settings.WindowScale + delta);
+            Sound.Play("tap", SoundOn);
+        }
+
+        private void OnResizeDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
+        {
+            if (e.ButtonState != MouseButtonState.Pressed) return;
+            _dragScreenScale = VisualTreeHelper.GetDpi(this).DpiScaleX;
+            _resizeStart = PointToScreen(e.GetPosition(this));
+            _resizeW = Width;
+            _resizeH = Height;
+            _resizing = true;
+            ResizeGrip.CaptureMouse();
+            e.Handled = true;
+        }
+
+        private void OnResizeMove(object sender, System.Windows.Input.MouseEventArgs e)
+        {
+            if (!_resizing) return;
+            if (e.LeftButton != MouseButtonState.Pressed)
+            {
+                OnResizeUp(sender, e);
+                return;
+            }
+            var now = PointToScreen(e.GetPosition(this));
+            double dx = (now.X - _resizeStart.X) / _dragScreenScale;
+            double dy = (now.Y - _resizeStart.Y) / _dragScreenScale;
+            double target = Math.Max((_resizeW + dx) / DeviceShell.BaseWidth, (_resizeH + dy) / DeviceShell.BaseHeight);
+            SetWindowScale(Math.Round(target * 40) / 40);
+            e.Handled = true;
+        }
+
+        private void OnResizeUp(object sender, System.Windows.Input.MouseEventArgs e)
+        {
+            if (!_resizing) return;
+            _resizing = false;
+            if (ResizeGrip.IsMouseCaptured) ResizeGrip.ReleaseMouseCapture();
+            SaveNow();
+        }
+
+        private double _dragScreenScale = 1;
 
         private void ClampToScreen()
         {
@@ -487,9 +658,11 @@ namespace TeluzaPets
 
         private void SaveWindowPosition()
         {
-            if (!IsVisible) return;
+            if (!IsLoaded) return;
             Settings.Left = Left;
             Settings.Top = Top;
+            Settings.LastWidth = Width;
+            Settings.LastHeight = Height;
             Settings.HasPosition = true;
         }
 
@@ -946,6 +1119,237 @@ namespace TeluzaPets
 
         public void RefreshTray() => RebuildTrayMenu();
 
+        /// <summary>Forces every surface (LCD, tray, care center) to pick up the current save.</summary>
+        public void RefreshEverything()
+        {
+            PetCanvas.RefreshTheme();
+            PetCanvas.InvalidateVisual();
+            UpdateHud();
+            RebuildTrayMenu();
+            _menu?.RefreshAll();
+        }
+
+        // ------------------------------------------------------------------ arcade
+        private readonly MiniGame _arcade = new();
+        private bool _arcadeRunning;
+        private bool _arcadePayout;
+        private double _arcadePayoutLeft;
+
+        private void OnArcadeClick(object sender, RoutedEventArgs e)
+        {
+            Sound.Play("click", SoundOn);
+            if (!_powered) { PetCanvas.ShowMessage("zzZ... it's powered off.", 2.5); return; }
+            OpenArcade();
+        }
+
+        private void OpenArcade()
+        {
+            ClosePicker();
+            ArcadePanel.Visibility = Visibility.Visible;
+            Arcade.Bind(_arcade);
+            if (_arcadeRunning) { _arcadeRunning = false; ArcadeGo.Content = "AGAIN"; }
+            else SetArcadeState(false);
+            ArcadeHint.Text = _arcadePlayingAgain ? "again? the treats are waiting" : "move to catch the treats";
+        }
+
+        private bool _arcadePlayingAgain;
+
+        private void OnArcadeGoClick(object sender, RoutedEventArgs e)
+        {
+            if ((ArcadeGo.Content as string) == "PAUSE")
+            {
+                Sound.Play("tap", SoundOn);
+                SetArcadeState(false);
+                ArcadeGo.Content = "PAUSE";
+                return;
+            }
+            OnArcadeGo(sender, e);
+        }
+
+        private void OnArcadeClose(object sender, RoutedEventArgs e)
+        {
+            Sound.Play("click", SoundOn);
+            ArcadePanel.Visibility = Visibility.Collapsed;
+            _arcadeRunning = false;
+        }
+
+        private void OnArcadeGo(object sender, RoutedEventArgs e)
+        {
+            if (Pet.IsEgg)
+            {
+                ArcadeHint.Text = "an egg can't hold a basket";
+                Sound.Play("error", SoundOn);
+                return;
+            }
+            if (Pet.Asleep)
+            {
+                ArcadeHint.Text = "shh, the pet is asleep";
+                Sound.Play("error", SoundOn);
+                return;
+            }
+            Sound.Play("pop", SoundOn);
+            SetArcadeState(true);
+        }
+
+        private void SetArcadeState(bool running)
+        {
+            _arcadeRunning = running;
+            if (running)
+            {
+                _arcade.Play();
+                ArcadeHint.Text = "catch the cake & candy, dodge the coffee";
+                ArcadeGo.Content = "PAUSE";
+            }
+            else
+            {
+                ArcadeHint.Text = "move to catch the treats";
+                ArcadeGo.Content = "START";
+            }
+            Arcade.InvalidateVisual();
+        }
+
+        private void OnArcadeMouseMove(object sender, MouseEventArgs e)
+        {
+            if (!_arcadeRunning) return;
+            _arcade.Basket = Math.Clamp((e.GetPosition(Arcade).X - 11) / Math.Max(1, Arcade.ActualWidth - 22), 0, 1);
+        }
+
+        private void AdvanceArcade(double dt)
+        {
+            if (ArcadePanel.Visibility != Visibility.Visible) return;
+            if (_arcadeRunning)
+            {
+                _arcade.Update(dt);
+                Arcade.InvalidateVisual();
+                if (_arcade.Over) FinishArcade();
+            }
+            if (_arcadePayout)
+            {
+                _arcadePayoutLeft -= dt;
+                if (_arcadePayoutLeft <= 0)
+                {
+                    _arcadePayout = false;
+                    Arcade.SpawnPayout();
+                }
+            }
+        }
+
+        private void FinishArcade()
+        {
+            _arcadeRunning = false;
+            var g = _arcade;
+
+            Pet.AddCoins(g.Coins);
+            Pet.Joy += g.Joy;
+            Pet.Energy -= 8;
+            Pet.MiniGames++;
+            Pet.BestScore = Math.Max(Pet.BestScore, g.Score);
+            if (g.Score >= 10) Pet.MiniWins++;
+            Pet.Clamp();
+
+            _arcadePayout = true;
+            _arcadePayoutLeft = 1.1;
+            ArcadeHint.Text = g.Perfect ? "perfect! that's a bonus" : "nice run!";
+            ArcadeGo.Content = "AGAIN";
+            _arcadePlayingAgain = true;
+            Arcade.InvalidateVisual();
+
+            Sound.Play(g.Perfect ? "win" : "happy", SoundOn);
+            PetCanvas.ShowMessage(g.Perfect
+                ? "Perfect game! +" + g.Coins + " ◎"
+                : "Scored " + g.Score + "! +" + g.Coins + " ◎", 3.5);
+            AfterAction();
+        }
+
+
+        // ------------------------------------------------------------------ looks & arcade
+        private PetView? _preview;
+
+        public void RegisterPreview(PetView view) => _preview = view;
+
+        /// <summary>Swaps the buddy living in the case for another species, carrying the save over.</summary>
+        public void ChangeSpecies(string speciesId)
+        {
+            if (!GameData.Species.ContainsKey(speciesId) || speciesId == Pet.Species) return;
+            Pet.Species = speciesId;
+            Pet.RaisedSpecies.Add(speciesId);
+            PetCanvas.Bind(Pet, Settings);
+            PetCanvas.ResetForNewPet();
+            PetCanvas.ShowMessage("Say hello to " + GameData.SpeciesOf(speciesId).Name + "!", 3.5);
+            Sound.Play("hatch", SoundOn);
+            AfterAction();
+            _preview?.Bind(Pet, Settings);
+        }
+
+        public void ChangeVariant(string variantId)
+        {
+            var known = Looks.All.Any(v => v.Id == variantId);
+            if (!known || variantId == Pet.Variant) return;
+            Pet.Variant = variantId;
+            Pet.MarkVariantTried();
+            PetCanvas.RefreshTheme();
+            PetCanvas.Sparkle("#FFE9B0", 8);
+            PetCanvas.ShowMessage("Ooh, " + Looks.VariantName(Pet.Species, variantId).ToLowerInvariant() + " looks nice!", 3);
+            Sound.Play("achieve", SoundOn);
+            AfterAction();
+            _preview?.Bind(Pet, Settings);
+        }
+
+        public void PlayArcadeNow()
+        {
+            if (Pet.IsEgg) { PetCanvas.ShowMessage("It's an egg\u2026 no hands yet.", 3); return; }
+            if (Pet.Asleep) { PetCanvas.ShowMessage("Shh \u2014 sleeping.", 2.5); return; }
+            OpenArcade();
+            if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        }
+
+        /// <summary>The raffle: 25 coins for a random prize, never nothing.</summary>
+        public void SpinRaffle()
+        {
+            const int cost = 25;
+            if (Pet.IsEgg) { ShowToast("Eggs can't spin the wheel."); return; }
+            if (Pet.Coins < cost) { Sound.Play("error", SoundOn); ShowToast("The raffle wants 25 coins."); return; }
+
+            Pet.Coins -= cost;
+            double roll = _rnd.NextDouble();
+            string prize;
+            if (roll < 0.45)
+            {
+                var pool = GameData.Items.Where(i => i.Price <= 30).ToList();
+                var item = pool[_rnd.Next(pool.Count)];
+                Pet.Inventory[item.Id] = Pet.Inventory.GetValueOrDefault(item.Id) + 1;
+                prize = item.Icon + " " + item.Name;
+                Sound.Play("coin", SoundOn);
+            }
+            else if (roll < 0.72)
+            {
+                int coins = 30 + _rnd.Next(45);
+                Pet.AddCoins(coins);
+                prize = "+" + coins + " coins";
+                Sound.Play("coin", SoundOn);
+            }
+            else if (roll < 0.90)
+            {
+                Pet.Joy += 22;
+                Pet.Energy += 14;
+                prize = "a very good mood";
+                Sound.Play("happy", SoundOn);
+            }
+            else
+            {
+                Pet.AddCoins(120);
+                Pet.Coins += 0;
+                prize = "JACKPOT \u2014 120 coins!";
+                Sound.Play("win", SoundOn);
+                PetCanvas.Sparkle("#FFD166", 18);
+            }
+
+            Pet.Clamp();
+            PetCanvas.ShowMessage("Raffle: " + prize, 4);
+            Announce("Raffle — " + prize, "A little luck from the arcade.");
+            AfterAction();
+        }
+
         // ------------------------------------------------------------------ picker
         private void OpenPicker(ItemKind kind)
         {
@@ -1384,6 +1788,43 @@ namespace TeluzaPets
                     await Task.Delay(450);
                 }
 
+                if (_shotArcade)
+                {
+                    try
+                    {
+                        OpenArcade();
+                        _arcade.Play();
+                        _arcadeRunning = true;
+                        for (int i = 0; i < 70; i++) _arcade.Update(0.05);
+                        _arcade.Basket = 0.42;
+                        Arcade.InvalidateVisual();
+                        await Task.Delay(500);
+                    }
+                    catch (Exception ex) { SaveManager.Log("arcade shot failed: " + ex); }
+                }
+
+                if (_shotWelcome)
+                {
+                    try
+                    {
+                        if (_shotPath == null) _shotPath = Path.Combine(Path.GetTempPath(), "teluza-welcome.png");
+                        var welcome = new StartWindow(this) { Silent = true };
+                        welcome.Show();
+                        welcome.UpdateLayout();
+                        await Task.Delay(1200);
+                        CaptureWindow(welcome, _shotPath);
+                        welcome.Close();
+                    }
+                    catch (Exception ex)
+                    {
+                        SaveManager.Log("welcome shot failed: " + ex);
+                    }
+                    _suppressSave = true;
+                    System.Windows.Application.Current.Shutdown();
+                    return;
+                }
+
+
                 if (_shotOff) TogglePower();
                 await Task.Delay(1800); // let the power-down fade finish
 
@@ -1405,7 +1846,7 @@ namespace TeluzaPets
 
                     if (_shotTabs && _menu != null)
                     {
-                        foreach (var tab in new[] { "Shop", "Bag", "Settings", "About" })
+                        foreach (var tab in new[] { "Shop", "Bag", "Status", "Looks", "Arcade", "Settings", "About" })
                         {
                             _menu.ShowTab(tab);
                             _menu.RefreshAll();
@@ -1421,16 +1862,40 @@ namespace TeluzaPets
             delay.Start();
         }
 
-        public void CaptureTo(string path)
+        /// <summary>The welcome screen gets its own shot: it is a real window, not a layer of this one.</summary>
+        private async void ShowWelcomeCapture()
         {
             try
             {
-                var dpi = VisualTreeHelper.GetDpi(this);
+                await Task.Delay(700);
+                string target = _shotPath ?? Path.Combine(Path.GetTempPath(), "teluza-welcome.png");
+                var welcome = new StartWindow(this) { Silent = true };
+                welcome.Show();
+                welcome.UpdateLayout();
+                await Task.Delay(1200);
+                CaptureWindow(welcome, target);
+                welcome.Close();
+            }
+            catch (Exception ex)
+            {
+                SaveManager.Log("welcome shot failed: " + ex);
+            }
+            _suppressSave = true;
+            System.Windows.Application.Current.Shutdown();
+        }
+
+        public void CaptureTo(string path) => CaptureWindow(this, path);
+
+        public static void CaptureWindow(FrameworkElement window, string path)
+        {
+            try
+            {
+                var dpi = VisualTreeHelper.GetDpi(window);
                 var bmp = new RenderTargetBitmap(
-                    (int)(ActualWidth * dpi.DpiScaleX),
-                    (int)(ActualHeight * dpi.DpiScaleY),
+                    (int)Math.Round(window.ActualWidth * dpi.DpiScaleX),
+                    (int)Math.Round(window.ActualHeight * dpi.DpiScaleY),
                     dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32);
-                bmp.Render(this);
+                bmp.Render(window);
                 var encoder = new PngBitmapEncoder();
                 encoder.Frames.Add(BitmapFrame.Create(bmp));
                 using var fs = File.Create(path);

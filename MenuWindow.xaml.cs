@@ -47,6 +47,7 @@ namespace TeluzaPets
                 if (!IsVisible) return;
                 UpdateHeader();
                 if (Tabs.SelectedIndex == 2) BuildStatus();
+                if (Tabs.SelectedIndex == 3) BuildLooks();
             };
 
             Loaded += (_, __) =>
@@ -83,6 +84,8 @@ namespace TeluzaPets
             BuildShop();
             BuildBag();
             BuildStatus();
+            BuildLooks();
+            BuildArcade();
             RefreshSettingsValues();
 
             var summary = string.Join(Environment.NewLine, ModLoader.Summary.Take(6));
@@ -613,16 +616,49 @@ namespace TeluzaPets
             AddSlider("Pet size", 0.7, 1.3, () => Settings.PetScale, v => $"{(int)(v * 100)}%",
                 v => { Settings.PetScale = v; _owner.ApplyWindowSettings(); _owner.SaveNow(); });
 
+            AddSlider("Device size", AppSettings.MinScale, AppSettings.MaxScale,
+                () => Settings.WindowScale, v => $"{(int)Math.Round(v * 100)}%",
+                v => { _owner.SetWindowScale(Math.Round(v * 20) / 20); });
+
             var windowButtons = new WrapPanel { Margin = new Thickness(0, 4, 0, 0) };
             windowButtons.Children.Add(MakeButton("Reset position", () => _owner.ResetPosition()));
             windowButtons.Children.Add(MakeButton("Hide to tray", () => { _owner.HideToTray(); Close(); }));
             SettingsPanel.Children.Add(windowButtons);
 
-            AddSection(SettingsPanel, "LIFE", "Tune the little details.");
+            AddSection(SettingsPanel, "SOUND", "Everything is synthesized on the fly, so every level is instant.");
 
-            AddToggle("Sound", "Tiny synthesized beeps and chirps.",
+            AddToggle("Sound effects", "Taps, chirps, coins and the little hatch jingle.",
                 () => Settings.Sound,
-                v => { Settings.Sound = v; _owner.SaveNow(); });
+                v => { Settings.Sound = v; _owner.ApplyAudio(); _owner.SaveNow(); });
+
+            AddSlider("Effects", 0.0, 1.0, () => Settings.EffectsVolume, v => $"{(int)Math.Round(v * 100)}%",
+                v => { Settings.EffectsVolume = v; _owner.ApplyAudio(); _owner.SaveNow(); });
+
+            AddSlider("Music", 0.0, 1.0, () => Settings.MusicVolume, v => $"{(int)Math.Round(v * 100)}%",
+                v => { Settings.MusicVolume = v; _owner.ApplyAudio(); _owner.SaveNow(); });
+
+            var audioButtons = new WrapPanel { Margin = new Thickness(0, 2, 0, 4) };
+            audioButtons.Children.Add(MakeButton("Preview effects", () => _owner.AuditionEffects()));
+            audioButtons.Children.Add(MakeButton("Preview music", () => _owner.AuditionMusic()));
+            audioButtons.Children.Add(MakeButton("Mute everything", () =>
+            {
+                Settings.Muted = !Settings.Muted;
+                _owner.ApplyAudio();
+                _owner.SaveNow();
+            }));
+            audioButtons.Children.Add(MakeButton("Reset audio", () =>
+            {
+                Settings.Sound = true;
+                Settings.EffectsVolume = 0.75;
+                Settings.MusicVolume = 0.5;
+                Settings.Muted = false;
+                _owner.ApplyAudio();
+                _owner.SaveNow();
+                RefreshSettingsValues();
+            }));
+            SettingsPanel.Children.Add(audioButtons);
+
+            AddSection(SettingsPanel, "LIFE", "Tune the little details.");
 
             AddToggle("Notifications", "Balloon tips when something needs attention.",
                 () => Settings.Notifications,
@@ -794,6 +830,144 @@ namespace TeluzaPets
             {
                 key.DeleteValue("TeluzaPets", false);
             }
+        }
+
+
+        // ------------------------------------------------------------------ looks
+        private PetView? _preview;
+
+        private void BuildLooks()
+        {
+            LooksPanel.Children.Clear();
+            var pet = _owner.Pet;
+
+            AddSection(LooksPanel, "COLOURWAYS",
+                "Peck the egg and the buddy inside can come out in any of these. Change the look any time you like \u2014 it never costs a coin.");
+
+            var ids = GameData.Species.Keys.OrderBy(k => k).ToList();
+            var choices = new WrapPanel { Margin = new Thickness(0, 0, 0, 6) };
+            int index = 0;
+            foreach (var id in ids)
+            {
+                var sp = GameData.SpeciesOf(id);
+                var button = new Button
+                {
+                    Style = S("GhostButton"),
+                    Content = sp.Name,
+                    Padding = new Thickness(10, 5, 10, 5),
+                    Margin = new Thickness(0, 0, 6, 6),
+                    Opacity = id == pet.Species ? 1 : 0.65
+                };
+                button.Click += (_, __) => _owner.ChangeSpecies(id);
+                choices.Children.Add(button);
+                index++;
+            }
+            AddSection(LooksPanel, "SPECIES", "Which buddy lives in the case right now.");
+            LooksPanel.Children.Add(choices);
+
+            AddSection(LooksPanel, "THIS BUDDY", "Tried so far: " + pet.TriedVariants.Count + " of " + Looks.All.Length + ".");
+            var grid = new WrapPanel();
+            foreach (var variant in Looks.VariantsFor(pet.Species))
+            {
+                bool current = variant.Id == pet.Variant;
+                bool tried = pet.TriedVariants.Contains(variant.Id);
+                var (body, _, _, _, _) = Looks.Resolve(pet.Species, variant.Id);
+
+                var card = new Border
+                {
+                    Background = current ? ColorUtil.WithAlpha(body, 40) : B("PanelBrush"),
+                    BorderBrush = current ? new SolidColorBrush(body) : B("StrokeBrush"),
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(12),
+                    Padding = new Thickness(8, 8, 8, 8),
+                    Margin = new Thickness(0, 0, 8, 8),
+                    Width = 118
+                };
+                var stack = new StackPanel();
+                stack.Children.Add(new TextBlock
+                {
+                    Text = variant.Name,
+                    FontSize = 11,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = B("TextBrush")
+                });
+                stack.Children.Add(new TextBlock
+                {
+                    Text = current ? "wearing now" : tried ? "worn before" : "not tried yet",
+                    FontSize = 9,
+                    Foreground = B("MutedBrush"),
+                    Margin = new Thickness(0, 1, 0, 0)
+                });
+                stack.Children.Add(new Border
+                {
+                    Height = 10,
+                    Width = 44,
+                    Margin = new Thickness(0, 7, 0, 0),
+                    CornerRadius = new CornerRadius(5),
+                    Background = new SolidColorBrush(body)
+                });
+                card.Child = stack;
+                card.MouseLeftButtonDown += (_, __) => _owner.ChangeVariant(variant.Id);
+                grid.Children.Add(card);
+            }
+            LooksPanel.Children.Add(grid);
+
+            AddSection(LooksPanel, "ON THE LCD", "A live look, whatever the buddy is doing right now.");
+            var frame = new Border
+            {
+                Height = 168,
+                Background = ColorUtil.Parse("#07130D") is Color c ? new SolidColorBrush(c) : B("PanelBrush"),
+                BorderBrush = B("StrokeBrush"),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(14),
+                Padding = new Thickness(4)
+            };
+            _preview = new PetView();
+            _preview.Bind(pet, Settings);
+            frame.Child = _preview;
+            LooksPanel.Children.Add(frame);
+            _owner.RegisterPreview(_preview);
+        }
+
+        // ------------------------------------------------------------------ arcade
+        private void BuildArcade()
+        {
+            ArcadePanel.Children.Clear();
+            var pet = _owner.Pet;
+
+            AddSection(ArcadePanel, "SNACK ARCADE",
+                "A short round of catching falling treats. Move the basket with your mouse. Cake is 1 coin, star candy is 3, coffee costs a heart.");
+            var stats = new WrapPanel { Margin = new Thickness(0, 0, 0, 4) };
+            stats.Children.Add(Chip("Rounds " + pet.MiniGames, ColorUtil.Parse("#7FD7FF")));
+            stats.Children.Add(Chip("Cleared " + pet.MiniWins, ColorUtil.Parse("#7FE7B7")));
+            stats.Children.Add(Chip("Best score " + pet.BestScore, ColorUtil.Parse("#FFD166")));
+            ArcadePanel.Children.Add(stats);
+
+            var actions = new WrapPanel { Margin = new Thickness(0, 4, 0, 0) };
+            actions.Children.Add(MakeButton("Play Snack Catch", () => _owner.PlayArcadeNow(), accent: true));
+            actions.Children.Add(MakeButton("Spin the raffle", () => _owner.SpinRaffle()));
+            ArcadePanel.Children.Add(actions);
+
+            AddSection(ArcadePanel, "STREAK",
+                "Every buddy you raise adds to the streak. The bonus grows by 15 coins each time you finish one.");
+            var streakChips = new WrapPanel();
+            streakChips.Children.Add(Chip("Streak " + pet.Streak, ColorUtil.Parse("#FFAFC6")));
+            streakChips.Children.Add(Chip("Best " + Math.Max(pet.BestStreak, pet.Streak), ColorUtil.Parse("#FFD166")));
+            streakChips.Children.Add(Chip("Raised " + pet.Hatches, ColorUtil.Parse("#7FE7B7")));
+            streakChips.Children.Add(Chip("Next bonus " + Math.Min(400, 35 + 15 * (pet.Streak + 1)) + " \u25CE", ColorUtil.Parse("#FFB86B")));
+            ArcadePanel.Children.Add(streakChips);
+            ArcadePanel.Children.Add(new TextBlock
+            {
+                Text = "Finishing a buddy with zero care mistakes also counts towards a spotless record. A two-day break from the game resets the streak instead of punishing you.",
+                FontSize = 10.5,
+                Foreground = B("MutedBrush"),
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 2, 0, 8)
+            });
+
+            AddSection(ArcadePanel, "RAFFLE",
+                "One spin costs 25 coins. You always win something; sometimes it is something wonderful.");
+            ArcadePanel.Children.Add(MakeButton("Spin the raffle (25 \u25CE)", () => _owner.SpinRaffle()));
         }
 
         // ------------------------------------------------------------------ shared

@@ -1,0 +1,123 @@
+using System;
+using System.Collections.Generic;
+using System.Windows.Input;
+using System.Windows.Media;
+using TeluzaPets.UI;
+
+namespace TeluzaPets.Core
+{
+    /// <summary>One thing to catch in the mini game.</summary>
+    public sealed class PixelDrop
+    {
+        public double X;          // 0..1 across the frame
+        public double Y;          // 0..1 down the frame
+        public double Vy;         // units per second
+        public bool Bad;          // coffee: costs a heart
+        public bool Slice;        // slice of cake: small coin
+        public bool Gem;          // star candy: big coin
+        public double Sparkle;    // 1 -> 0 while it pops
+        public bool Popped;
+        public Color Color;
+    }
+
+    /// <summary>
+    /// "Snack Catch": goodies fall, the basket follows your cursor. Cake and candy are worth coins,
+    /// coffee costs a heart. Ten misses in a row is fine, running out of hearts is the end.
+    /// </summary>
+    public sealed class MiniGame
+    {
+        public const double FrameSeconds = 22;
+
+        public List<PixelDrop> Drops { get; } = new();
+        public double Basket { get; set; } = 0.5;      // 0..1
+        public int Score { get; private set; }
+        public int Hearts { get; private set; } = 3;
+        public double Left { get; private set; } = FrameSeconds;
+        public bool Over { get; private set; }
+        public bool Perfect => Over && Score >= 25;
+        public int Coins => Score + (Perfect ? 9 : 0);
+        public int Joy => 6 + Score * 2 + (Perfect ? 8 : 0);
+
+        private readonly Random _rnd = new();
+        private readonly List<string> _log = new();
+        private double _spawn;
+
+        public void Update(double dt)
+        {
+            if (Over) return;
+            dt = Math.Clamp(dt, 0, 0.1);
+            Left -= dt;
+            _spawn -= dt;
+
+            double pace = 0.62 + (1 - Left / FrameSeconds) * 0.55;   // speeds up as the frame goes
+            if (_spawn <= 0 && Left > 0.6)
+            {
+                _spawn = Math.Max(0.24, 0.72 - (1 - Left / FrameSeconds) * 0.36);
+                var kind = _rnd.NextDouble();
+                var d = new PixelDrop
+                {
+                    X = 0.12 + _rnd.NextDouble() * 0.76,
+                    Y = -0.05,
+                    Vy = pace * (0.55 + _rnd.NextDouble() * 0.30),
+                    Bad = kind < 0.22,
+                    Slice = kind >= 0.22 && kind < 0.72,
+                    Gem = kind >= 0.72
+                };
+                d.Color = d.Bad ? ColorUtil.Parse("#C48A6A")
+                    : d.Gem ? ColorUtil.Parse("#FFD166")
+                    : ColorUtil.Parse("#FFB3D1");
+                Drops.Add(d);
+            }
+
+            foreach (var d in Drops)
+            {
+                if (d.Popped)
+                {
+                    d.Sparkle -= dt * 3.6;
+                    continue;
+                }
+                d.Y += d.Vy * dt;
+                if (d.Y >= 0.86)
+                {
+                    d.Popped = true;
+                    d.Sparkle = 1;
+                    if (Math.Abs(d.X - Basket) < 0.17 && d.Y < 1.08)
+                    {
+                        if (d.Bad)
+                        {
+                            Hearts--;
+                            _log.Add("-coffee");
+                            if (Hearts <= 0) Over = true;
+                        }
+                        else
+                        {
+                            Score += d.Gem ? 3 : 1;
+                            _log.Add(d.Gem ? "+3" : "+1");
+                        }
+                    }
+                }
+            }
+            Drops.RemoveAll(d => d.Sparkle <= 0 && d.Popped);
+
+            if (Left <= 0) Over = true;
+        }
+
+        public void Finish()
+        {
+            Over = true;
+        }
+
+        /// <summary>Deals a fresh round, keeping score, hearts and the clock.</summary>
+        public void Play()
+        {
+            Drops.Clear();
+            Score = 0;
+            Hearts = 3;
+            Left = FrameSeconds;
+            Over = false;
+            _spawn = 0.2;
+            Basket = 0.5;
+            _log.Clear();
+        }
+    }
+}

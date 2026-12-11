@@ -36,7 +36,11 @@ namespace TeluzaPets.UI
 
         private SpeciesDef _species = GameData.SpeciesOf("mochi");
         private SolidColorBrush _body = Brushes.White, _accent = Brushes.White,
-            _belly = Brushes.White, _blush = Brushes.White, _dark = Brushes.Black;
+            _belly = Brushes.White, _blush = Brushes.White, _dark = Brushes.Black,
+            _mark = Brushes.White;
+        /// <summary>none | spots | stars | stripes | patch</summary>
+        private string _pattern = "none";
+        private Color _bodyReal = Color.FromRgb(143, 227, 196);
         private LinearGradientBrush _bodyGrad = new();
         private LinearGradientBrush _bgDay = new(), _bgNight = new();
 
@@ -83,18 +87,30 @@ namespace TeluzaPets.UI
         public void RefreshTheme()
         {
             _species = GameData.SpeciesOf(_pet.Species);
-            var bodyColor = ColorUtil.Parse(_species.Body, Color.FromRgb(143, 227, 196));
-            var accentColor = ColorUtil.Parse(_species.Accent, Color.FromRgb(79, 180, 147));
-            _body = ColorUtil.Brush(_species.Body, bodyColor);
-            _accent = ColorUtil.Brush(_species.Accent, accentColor);
-            _belly = ColorUtil.Brush(_species.Belly, Colors.White);
-            _blush = ColorUtil.Brush(_species.Blush, Color.FromRgb(255, 159, 178));
+
+            // the colourway decides the actual colours; species supplies the shape
+            var (bodyColor, accentColor, bellyColor, blushColor, pattern) =
+                Looks.Resolve(_pet.Species, _pet.Variant);
+            _pattern = pattern;
+            _bodyReal = bodyColor;
+            _body = new SolidColorBrush(bodyColor);
+            _body.Freeze();
+            _accent = new SolidColorBrush(accentColor);
+            _accent.Freeze();
+            _belly = new SolidColorBrush(bellyColor);
+            _belly.Freeze();
+            _blush = new SolidColorBrush(blushColor);
+            _blush.Freeze();
             _dark = ColorUtil.WithAlpha(ColorUtil.Shade(bodyColor, -0.55), 255);
+            _mark = ColorUtil.WithAlpha(ColorUtil.Shade(bodyColor, 0.34), 205);
 
             _bodyGrad = new LinearGradientBrush(ColorUtil.Shade(bodyColor, 0.30), bodyColor, 90);
             _bodyGrad.Freeze();
             InvalidateVisual();
         }
+
+        /// <summary>Picks up a replacement pet object (after the welcome screen hands out an egg).</summary>
+        public void Rebind() => Bind(_pet, _settings);
 
         public void ResetForNewPet()
         {
@@ -502,12 +518,14 @@ namespace TeluzaPets.UI
             DrawEars(dc, cx, cy, s);
             DrawFeet(dc, cx, cy, s);
 
-            dc.DrawEllipse(_bodyGrad, new Pen(_accent, Math.Max(1, s * 0.012)),
-                new Point(cx, cy), s * 0.78, s * 0.73);
+            var bodyEllipse = new EllipseGeometry(new Point(cx, cy), s * 0.78, s * 0.73);
+            dc.DrawGeometry(_bodyGrad, new Pen(_accent, Math.Max(1, s * 0.012)), bodyEllipse);
+            DrawPattern(dc, cx, cy, s);
 
             DrawArms(dc, cx, cy, s);
 
-            dc.DrawEllipse(ColorUtil.WithAlpha(ColorUtil.Parse(_species.Belly, Colors.White), 215), null,
+            var bellyColor = _belly is SolidColorBrush sb ? sb.Color : Colors.White;
+            dc.DrawEllipse(ColorUtil.WithAlpha(bellyColor, 215), null,
                 new Point(cx, cy + s * 0.18), s * 0.44, s * 0.36);
 
             DrawFace(dc, cx, cy, s);
@@ -534,6 +552,70 @@ namespace TeluzaPets.UI
             }
 
             _ = bodyColor;
+        }
+
+        /// <summary>The colourway's markings, clipped to the body so nothing pokes out at the edges.</summary>
+        private void DrawPattern(DrawingContext dc, double cx, double cy, double s)
+        {
+            if (_pattern == "none") return;
+            dc.PushClip(new EllipseGeometry(new Point(cx, cy), s * 0.78, s * 0.73));
+            switch (_pattern)
+            {
+                case "spots":
+                {
+                    // three soft spots, one clipped by the shoulder for a friendlier face
+                    dc.DrawEllipse(_mark, null, new Point(cx - s * 0.58, cy - s * 0.06), s * 0.17, s * 0.17);
+                    dc.DrawEllipse(_mark, null, new Point(cx + s * 0.46, cy + s * 0.44), s * 0.12, s * 0.12);
+                    dc.DrawEllipse(_mark, null, new Point(cx + s * 0.12, cy - s * 0.60), s * 0.10, s * 0.09);
+                    break;
+                }
+                case "stars":
+                {
+                    var star = new Pen(new SolidColorBrush(ColorUtil.Shade(_bodyReal, 0.55)), Math.Max(1.0, s * 0.008));
+                    Point[] pts = { new(cx - s * 0.50, cy - s * 0.28), new(cx + s * 0.52, cy + s * 0.02),
+                                    new(cx - s * 0.18, cy + s * 0.52), new(cx + s * 0.26, cy - s * 0.60) };
+                    foreach (var p in pts) DrawSparkle(dc, p.X, p.Y, s * 0.085, star);
+                    break;
+                }
+                case "stripes":
+                {
+                    // soft, translucent bands: markings, not bars
+                    var stripe = new Pen(ColorUtil.WithAlpha(ColorUtil.Shade(_bodyReal, -0.20), 115), s * 0.055);
+                    for (int i = 0; i < 3; i++)
+                    {
+                        double y = cy - s * 0.34 + i * s * 0.17;
+                        dc.DrawLine(stripe, new Point(cx - s * 0.80, y - s * 0.10),
+                                            new Point(cx + s * 0.80, y + s * 0.10));
+                    }
+                    break;
+                }
+                case "patch":
+                {
+                    dc.DrawEllipse(ColorUtil.WithAlpha(ColorUtil.Shade(_bodyReal, 0.42), 150), null,
+                        new Point(cx - s * 0.40, cy - s * 0.30), s * 0.34, s * 0.30);
+                    dc.DrawEllipse(ColorUtil.WithAlpha(ColorUtil.Shade(_bodyReal, -0.12), 90), null,
+                        new Point(cx + s * 0.44, cy + s * 0.30), s * 0.24, s * 0.20);
+                    break;
+                }
+            }
+            dc.Pop();
+        }
+
+        private static void DrawSparkle(DrawingContext dc, double x, double y, double r, Pen pen)
+        {
+            var g = new StreamGeometry();
+            using (var c = g.Open())
+            {
+                c.BeginFigure(new Point(x, y - r), false, false);
+                c.LineTo(new Point(x, y + r), true, false);
+                c.BeginFigure(new Point(x - r, y), false, false);
+                c.LineTo(new Point(x + r, y), true, false);
+                c.BeginFigure(new Point(x - r * 0.5, y - r * 0.5), false, false);
+                c.LineTo(new Point(x + r * 0.5, y + r * 0.5), true, false);
+                c.BeginFigure(new Point(x + r * 0.5, y - r * 0.5), false, false);
+                c.LineTo(new Point(x - r * 0.5, y + r * 0.5), true, false);
+            }
+            dc.DrawGeometry(null, pen, g);
         }
 
         private void DrawTail(DrawingContext dc, double cx, double cy, double s)

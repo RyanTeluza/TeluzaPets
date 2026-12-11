@@ -11,6 +11,10 @@ namespace TeluzaPets.UI
     /// </summary>
     public sealed class DeviceShell : FrameworkElement
     {
+        /// <summary>The device at 100%: the window grows and shrinks from this size.</summary>
+        public const double BaseWidth = 340;
+        public const double BaseHeight = 452;
+
         private double _pixelsPerDip = 1;
 
         /// <summary>Power state of the little green LED sitting on the chip (steady when off).</summary>

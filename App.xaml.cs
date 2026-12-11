@@ -39,11 +39,8 @@ namespace TeluzaPets
                 catch { }
                 ex.Handled = true;
             };
-
             GameData.EnsureLoaded();
             ModLoader.ApplyAll();
-
-
             var win = new MainWindow();
             MainWindow = win;
             win.Show();

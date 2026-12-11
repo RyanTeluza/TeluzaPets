@@ -8,7 +8,11 @@ namespace TeluzaPets.Core
     {
         public bool AlwaysOnTop { get; set; } = true;
         public bool ClickThrough { get; set; }
+        /// <summary>Master switch for audio. Effects and the lullaby have their own volumes.</summary>
         public bool Sound { get; set; } = true;
+        public double EffectsVolume { get; set; } = 0.75;
+        public double MusicVolume { get; set; } = 0.5;
+        public bool Muted { get; set; }
         public bool ShowBars { get; set; } = true;
         public bool DayNight { get; set; } = true;
         public bool Notifications { get; set; } = true;
@@ -22,11 +26,36 @@ namespace TeluzaPets.Core
         public double Left { get; set; }
         public double Top { get; set; }
 
+        /// <summary>The device can be stretched anywhere between these bounds, keeping its egg shape.</summary>
+        public const double MinScale = 0.8;
+        public const double MaxScale = 1.8;
+        public double WindowScale { get; set; } = 1.0;
+
+        /// <summary>Size the device had last time, so a resize keeps it centred.</summary>
+        public double LastWidth { get; set; }
+        public double LastHeight { get; set; }
+
+        /// <summary>Set once the welcome screen has handed out the first egg.</summary>
+        public bool Started { get; set; }
+        public string PlayerName { get; set; } = "";
+
         public void Normalize()
         {
             Opacity = Math.Clamp(Opacity, 0.55, 1.0);
             PetScale = Math.Clamp(PetScale, 0.7, 1.3);
+            WindowScale = Math.Clamp(WindowScale, MinScale, MaxScale);
+            EffectsVolume = Math.Clamp(EffectsVolume, 0.0, 1.0);
+            MusicVolume = Math.Clamp(MusicVolume, 0.0, 1.0);
         }
+
+        /// <summary>The current audio levels, ready for <see cref="Sound.Apply"/>.</summary>
+        public Sound.Mix AudioMix => new()
+        {
+            Effects = Sound,
+            EffectsVolume = EffectsVolume,
+            MusicVolume = MusicVolume,
+            Muted = Muted
+        };
     }
 
     public sealed class SaveFile
@@ -82,6 +111,9 @@ namespace TeluzaPets.Core
                         file.Settings ??= new AppSettings();
                         file.Pet.Inventory ??= new();
                         file.Pet.Achieved ??= new();
+                        file.Pet.TriedVariants ??= new();
+                        file.Pet.RaisedSpecies ??= new();
+                        if (string.IsNullOrWhiteSpace(file.Pet.Variant)) file.Pet.Variant = "natural";
                         file.Settings.Normalize();
                         file.Pet.Clamp();
                         return file;

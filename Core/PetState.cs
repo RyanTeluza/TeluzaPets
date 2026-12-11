@@ -25,6 +25,7 @@ namespace TeluzaPets.Core
         public bool Sick { get; set; }
         public bool CuredOnce { get; set; }
         public long LastMistakeUnix { get; set; }
+        public long LastGraduatedUnix { get; set; }
 
         public int Meals { get; set; }
         public int Plays { get; set; }
@@ -32,8 +33,28 @@ namespace TeluzaPets.Core
         public int Pettings { get; set; }
         public int CareMistakes { get; set; }
 
+        /// <summary>colourway of the buddy (classic, spot, star, stripe, patch)</summary>
+        public string Variant { get; set; } = "natural";
+
+        // ---- the long game
+        /// <summary>how many buddies have been raised to adulthood</summary>
+        public int Hatches { get; set; }
+        /// <summary>buddies raised one after another without a break</summary>
+        public int Streak { get; set; }
+        public int BestStreak { get; set; }
+        /// <summary>care mistakes cleaned up by finishing a buddy on a good note</summary>
+        public int CleanHatches { get; set; }
+        public int MiniGames { get; set; }
+        public int MiniWins { get; set; }
+        public int BestScore { get; set; }
+        public int TotalCoinsEarned { get; set; }
+        public List<string> TriedVariants { get; set; } = new();
+        public List<string> RaisedSpecies { get; set; } = new();
+
         public Dictionary<string, int> Inventory { get; set; } = new();
         public List<string> Achieved { get; set; } = new();
+
+        [JsonIgnore] public string VariantName => Looks.VariantName(Species, Variant);
 
         [JsonIgnore] public string StageId => GameData.StageOf(AgeSeconds);
         [JsonIgnore] public string StageName => GameData.StageName(StageId);
@@ -173,11 +194,66 @@ namespace TeluzaPets.Core
             Try("sparkling", Cleans >= 10);
             Try("grown", StageId == "adult");
             Try("perfect", Fullness >= 90 && Joy >= 90 && Energy >= 90 && Hygiene >= 90 && Health >= 90);
-            Try("rich", Coins >= 100);
+            Try("rich", Coins >= 250);
+            Try("tycoon", Coins >= 1000);
             Try("nightowl", localNow.Hour >= 0 && localNow.Hour < 4 && Pettings > 0);
+            Try("earlybird", localNow.Hour >= 5 && localNow.Hour < 7 && Pettings > 0);
             Try("survivor", CuredOnce);
             Try("bestfriend", Pettings >= 100);
+            Try("soulmate", Pettings >= 500);
+
+            Try("hatcher", Hatches >= 1);
+            Try("hatch5", Hatches >= 5);
+            Try("hatch10", Hatches >= 10);
+            Try("hatch25", Hatches >= 25);
+            Try("streak5", Math.Max(Streak, BestStreak) >= 5);
+            Try("streak10", Math.Max(Streak, BestStreak) >= 10);
+            Try("streak20", Math.Max(Streak, BestStreak) >= 20);
+            Try("gamer", MiniGames >= 10);
+            Try("highscore", BestScore >= 25);
+            Try("variants", TriedVariants.Count >= 4);
+            Try("catalog", RaisedSpecies.Count >= 3);
+
+            // every unlock pays out once, on the spot
+            foreach (var def in unlocked) Coins += def.Reward;
+            Clamp();
             return unlocked;
+        }
+
+        /// <summary>Called when a buddy was grown up. Rewards the streak, then starts a fresh egg of the same species.</summary>
+        public int CompleteLife()
+        {
+            Hatches++;
+            if (CareMistakes == 0) CleanHatches++;
+
+            // a break of two days lets the streak rest instead of breaking it
+            bool freshStart = LastGraduatedUnix > 0 &&
+                              DateTimeOffset.UtcNow.ToUnixTimeSeconds() - LastGraduatedUnix > 2 * 24 * 3600;
+            if (freshStart) Streak = 0;
+
+            Streak++;
+            BestStreak = Math.Max(BestStreak, Streak);
+            LastGraduatedUnix = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+
+            if (!RaisedSpecies.Contains(Species)) RaisedSpecies.Add(Species);
+
+            // bonus = 40 + 10 per streak step, capped so it always still feels like a treat
+            int bonus = Math.Min(400, 35 + 15 * Streak);
+            Coins += bonus;
+            return bonus;
+        }
+
+        public void MarkVariantTried()
+        {
+            if (string.IsNullOrWhiteSpace(Variant)) Variant = "natural";
+            if (!TriedVariants.Contains(Variant)) TriedVariants.Add(Variant);
+        }
+
+        public void AddCoins(int amount)
+        {
+            Coins += amount;
+            if (amount > 0) TotalCoinsEarned += amount;
+            Clamp();
         }
     }
 }

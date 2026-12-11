@@ -4,6 +4,8 @@
 
 A handheld-pet style desktop companion for Windows. It lives in a small device window with a clear case, so the circuit board and chip show through while your buddy lives on the LCD. It hatches from an egg, grows through baby and child stages into adulthood, and keeps living while the app is closed (in the tray).
 
+Every launch opens with a little welcome screen that cracks open a random egg: name your buddy, start the game and hear the menu lullaby.
+
 Built with WPF on .NET 6. No external packages, no browser engine, no installer required.
 
 ![pet window](docs/screenshot-pet.png)
@@ -13,6 +15,10 @@ The feed picker and the care center:
 ![feed picker](docs/screenshot-picker.png)
 
 ![care center](docs/screenshot-menu.png)
+
+The welcome screen picks your first egg at random:
+
+![welcome screen](docs/welcome.png)
 
 At night the screen dims and the stars come out:
 
@@ -33,6 +39,8 @@ Each buddy is drawn to look like its name, and grows into its own shape: babies 
 | **Usagi** | a lavender bunny whose long ears grow in as it ages |
 | **Drago** | a green baby dragon: little horns, dorsal spikes, bat wings, a spade tail and a snout with a tiny fang |
 | **Piyo** | a round yellow songbird with a cowlick antenna and a puff tail |
+
+Every buddy also comes in **five colourways** (Classic, Spotted, Starlight, Striped and Patchwork) that you can buy and wear from the Looks tab, so the same species can look completely different.
 
 A nap is worth watching: the buddy floats up off the floor, breathes slowly, and its **PWR** bar refills at about 7.5 a minute, so an empty battery takes roughly 13 minutes to top off.
 
@@ -61,6 +69,8 @@ If `dotnet` is not on PATH, the scripts use `%LOCALAPPDATA%\Microsoft\dotnet\dot
 | Action | How |
 | --- | --- |
 | Move the device | drag anywhere on the shell (it remembers the spot on your screen) |
+| Resize the device | drag the small grip in the bottom-right corner of the case, or use Settings > Device size (80% - 180%) |
+| Arcade | the ▶ ARCADE button at the bottom of the case, or care center > Arcade |
 | Minimize to tray | `MINIMIZE` button in the case, tray menu, or close the window; bring it back with `Ctrl+Alt+M` |
 | Power on / off | `POWER` button in the case (green chip light), or `Ctrl+Alt+P` |
 | Pet your buddy | click the screen |
@@ -79,16 +89,34 @@ The pet window is draggable and remembers its position. Click-through mode makes
 ## What is inside
 
 - **Five species** (Mochi, Neko, Usagi, Drago, Piyo), each with its own palette, ears and tail, plus procedural idle animation, blinking, moods and expressions.
+- **Five colourways** per species (Classic, Spotted, Starlight, Striped, Patchwork), each with its own spot, star, stripe or patch pattern.
+- **Welcome screen:** a random egg is waiting in the case when the game starts. Name it, start, done.
 - **Life stages:** egg -> baby -> child -> adult, with care-based accessories (a crown for well-cared-for adults).
 - **Five stats:** fullness, joy, energy, hygiene, health. They decay in real time, including up to 8 hours of offline time.
 - **Sickness, sleep, medicine and care mistakes.** Neglect has consequences; naps restore energy.
-- **Shop, bag and coins.** 13 built-in items (plus 4 in the example mod), reusable toys, snacks, treats, soap, coffee and medicine.
-- **Achievements:** ten milestones, with tray notifications.
-- **Day/night screen**, stars, particles, hearts, bubbles and synthesized chiptune beeps.
-- **Settings:** opacity, pet size, always-on-top, click-through, tray icon, sound, notifications, day/night, particles, stat bars, start with Windows.
+- **Shop, bag and coins.** 38 built-in items (plus 4 in the example mod): snacks, drinks, treats, reusable toys, care items and a few rare ones.
+- **Achievements:** 24 milestones, with coin rewards and tray notifications. Raising buddies back to back pays a streak bonus (up to 400 coins), and every finished game keeps the streak alive.
+- **The arcade:** *Snack Catch*, a 22 second mini game played right on the pet's screen. Catch cake and star candy for coins and happiness, dodge the coffee, and beat 25 points for a perfect bonus. A lucky raffle (25 coins, always a prize) is a click away.
+- **Day/night screen**, stars, particles, hearts, bubbles and synthesized chiptune beeps, plus a looping menu lullaby.
+- **Settings:** opacity, pet size, device size, always-on-top, click-through, tray icon, notifications, day/night, particles, stat bars, start with Windows, and **audio controls**: an effects on/off switch, separate Effects and Music sliders, preview buttons, Mute everything and Reset audio.
 - **Mod support** for foods, toys, care items and species.
 - **Its own mark:** the icon is the handheld itself - clear case, teal board, the buddy on the glass and the green power light on the chip. It is drawn by the app at 16-256 px for the taskbar, tray, Alt-Tab, the care-center header and the About tab.
 - **Autosave** every 20 seconds, on every action, and on exit. The previous save is kept as a backup.
+
+## Audio
+
+Every sound is synthesized on the fly (no audio files ship with the game): soft little chirps, coins that jingle, a hatch jingle and a looping menu lullaby at the welcome screen.
+
+Care center > **Settings > SOUND**:
+
+| Control | What it does |
+| --- | --- |
+| Sound effects | switches off every blip while keeping the music |
+| Effects slider | 0 - 100% for taps, chirps, coins and prompts |
+| Music slider | 0 - 100% for the menu lullaby; the tune restarts softly at the new level |
+| Preview effects / Preview music | hear the current level right away |
+| Mute everything | one switch for total silence |
+| Reset audio | back to the defaults (effects 75%, music 50%) |
 
 ## Updates
 

@@ -2,76 +2,308 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Threading;
 
 namespace TeluzaPets.Core
 {
+    /// <summary>
+    /// Tiny synthesized sound. No audio files ship with the game: every blip, chirp and the little
+    /// welcome-tune are generated at runtime out of sine waves, soft harmonics and gentle vibrato.
+    /// </summary>
     public static class Sound
     {
         [DllImport("winmm.dll", EntryPoint = "PlaySound", CharSet = CharSet.Unicode)]
-        private static extern bool PlaySoundNative(byte[] data, IntPtr module, uint flags);
+        private static extern bool PlaySoundNative(IntPtr data, IntPtr module, uint flags);
 
         private const uint SndAsync = 0x0001;
         private const uint SndMemory = 0x0004;
         private const uint SndNoDefault = 0x0002;
-        private const int SampleRate = 22050;
-
-        private static readonly Dictionary<string, byte[]> Cache = new();
+        private const uint SndLoop = 0x0008;
+        private const uint SndPurge = 0x0040;
+        private const int SampleRate = 44100;
 
         private static readonly Dictionary<string, (double F, double Ms)[]> Notes = new()
         {
-            ["click"] = new[] { (880.0, 35.0) },
-            ["pet"] = new[] { (1046.0, 45.0), (1318.0, 55.0) },
-            ["eat"] = new[] { (523.0, 55.0), (659.0, 55.0), (784.0, 80.0) },
-            ["happy"] = new[] { (784.0, 65.0), (988.0, 65.0), (1175.0, 95.0) },
-            ["coin"] = new[] { (1318.0, 40.0), (1760.0, 80.0) },
-            ["error"] = new[] { (330.0, 90.0), (247.0, 130.0) },
-            ["sleep"] = new[] { (523.0, 120.0), (392.0, 150.0), (330.0, 200.0) },
-            ["wake"] = new[] { (392.0, 90.0), (523.0, 90.0), (659.0, 120.0) },
-            ["evolve"] = new[] { (523.0, 90.0), (659.0, 90.0), (784.0, 90.0), (1046.0, 180.0) },
-            ["achieve"] = new[] { (659.0, 80.0), (880.0, 80.0), (1046.0, 80.0), (1318.0, 160.0) },
-            ["bubble"] = new[] { (1200.0, 30.0), (1500.0, 30.0), (1800.0, 45.0) },
-            ["hatch"] = new[] { (784.0, 55.0), (1046.0, 55.0), (1318.0, 110.0) }
+            // playful little pops and chirps, tuned to land together nicely
+            ["click"] = new[] { (1174.7, 40.0) },                                     // D6
+            ["tap"] = new[] { (1568.0, 26.0), (1760.0, 32.0) },                       // G6 A6
+            ["pet"] = new[] { (1174.7, 50.0), (1568.0, 50.0), (2093.0, 85.0) },       // D6 G6 C7
+            ["happy"] = new[] { (1046.5, 45.0), (1318.5, 45.0), (1568.0, 60.0), (2093.0, 100.0) },
+            ["eat"] = new[] { (784.0, 50.0), (1046.5, 50.0), (1318.5, 70.0) },       // G5 C6 E6
+            ["coin"] = new[] { (1760.0, 45.0), (2349.3, 85.0) },                     // A6 D7
+            ["buy"] = new[] { (1318.5, 42.0), (1760.0, 42.0), (2093.0, 75.0) },
+            ["error"] = new[] { (392.0, 110.0), (311.1, 150.0) },                    // plain, no vibrato
+            ["sleep"] = new[] { (659.3, 120.0), (523.3, 150.0), (392.0, 220.0) },
+            ["wake"] = new[] { (523.3, 75.0), (659.3, 75.0), (784.0, 75.0), (1046.5, 130.0) },
+            ["evolve"] = new[] { (784.0, 75.0), (1046.5, 75.0), (1318.5, 75.0), (1568.0, 75.0), (2093.0, 180.0) },
+            ["achieve"] = new[] { (880.0, 65.0), (1174.7, 65.0), (1568.0, 65.0), (2093.0, 130.0), (2637.0, 140.0) },
+            ["bubble"] = new[] { (2217.5, 26.0), (2637.0, 26.0), (3136.0, 42.0) },
+            ["hatch"] = new[] { (1046.5, 45.0), (1318.5, 45.0), (1760.0, 55.0), (2093.0, 110.0) },
+            ["win"] = new[] { (1046.5, 75.0), (1318.5, 75.0), (1568.0, 75.0), (2093.0, 220.0) },
+            ["lose"] = new[] { (523.3, 85.0), (440.0, 85.0), (349.2, 160.0) },
+            ["flip"] = new[] { (880.0, 36.0), (1174.7, 36.0) },
+            ["pop"] = new[] { (1568.0, 32.0) }
         };
+
+        /// <summary>Voices that should stay flat and serious.</summary>
+        private static readonly HashSet<string> Plain = new() { "error", "lose" };
+
+        private static readonly Dictionary<string, byte[]> Cache = new();
+
+        // PlaySound reads these buffers straight from memory, so they must stay pinned while playing
+        private static byte[]? _musicWav;   // looped tune, held for the whole session
+        private static byte[]? _effectsWav; // one-shot blip, held until the next one
+
+        // ------------------------------------------------------------------ channels
+        /// <summary>Everything the player can tune in Settings.</summary>
+        public sealed class Mix
+        {
+            public bool Effects = true;        // blips, chirps, coins
+            public double EffectsVolume = 0.7; // 0..1
+            public double MusicVolume = 0.5;   // 0..1, the welcome lullaby
+            public bool Muted;                  // silence everything at once
+
+            public Mix Clone() => new()
+            {
+                Effects = Effects,
+                EffectsVolume = EffectsVolume,
+                MusicVolume = MusicVolume,
+                Muted = Muted
+            };
+        }
+
+        private static Mix _mix = new();
+
+        public static Mix Current => _mix.Clone();
+
+        public static double EffectsGain => _mix.Muted || !_mix.Effects ? 0 : Math.Clamp(_mix.EffectsVolume, 0, 1);
+        public static double MusicGain => _mix.Muted ? 0 : Math.Clamp(_mix.MusicVolume, 0, 1);
+
+        /// <summary>Applies settings, restarting the tune if its level changed while it was playing.</summary>
+        public static void Apply(Mix mix)
+        {
+            bool musicWasPlaying = MusicPlaying;
+            _mix = mix.Clone();
+            if (!musicWasPlaying) return;
+            StopMusic();
+            if (MusicGain > 0.001) StartMusic();
+        }
+
+        /// <summary>Auditions the current effects level.</summary>
+        public static void Blip(string id) => Play(id, true);
 
         public static void Play(string id, bool enabled)
         {
             if (!enabled) return;
             try
             {
-                if (!Cache.TryGetValue(id, out var wav))
-                {
-                    if (!Notes.TryGetValue(id, out var notes)) return;
-                    wav = Build(notes);
-                    Cache[id] = wav;
-                }
-                PlaySoundNative(wav, IntPtr.Zero, SndAsync | SndMemory | SndNoDefault);
+                var wav = Wave(id, EffectsGain);
+                if (wav == null) return;
+                // 0 volume means silence; skip it so a muted game makes no noise at all
+                if (EffectsGain <= 0.001) return;
+                _effectsWav = wav;   // keep it pinned until the sound ends
+                PlaySoundNative(Marshal.UnsafeAddrOfPinnedArrayElement(wav, 0), IntPtr.Zero, SndAsync | SndNoDefault);
             }
             catch { /* never let audio break the pet */ }
         }
 
-        private static byte[] Build((double F, double Ms)[] notes)
+        /// <summary>Plays the welcome tune on repeat until it is stopped.</summary>
+        public static void StartMusic(bool enabled = true)
         {
-            var samples = new List<short>(SampleRate);
+            if (!enabled) return;
+            if (MusicPlaying) return;
+            if (MusicGain <= 0.001) return;
+            try
+            {
+                var wav = Wave("menu-music", MusicGain);
+                if (wav == null) return;
+                MusicPlaying = true;
+                // Publish the looping buffer. MEMORY must not be combined with LOOP for a buffer that
+                // lives past this call, so the wave is held in a pinned field for the whole app.
+                _musicWav = wav;
+                IntPtr waveStart = Marshal.UnsafeAddrOfPinnedArrayElement(wav, 0);
+                PlaySoundNative(waveStart, IntPtr.Zero, SndAsync | SndLoop | SndNoDefault);
+            }
+            catch { }
+        }
+
+        /// <summary>Silences every sound at once, the tune included.</summary>
+        public static void StopAll()
+        {
+            MusicPlaying = false;
+            GC.KeepAlive(_musicWav);
+            _musicWav = null;
+            try { PlaySoundNative(IntPtr.Zero, IntPtr.Zero, SndPurge); }
+            catch { }
+        }
+
+        public static void StopMusic() => StopAll();
+
+        public static bool MusicPlaying { get; private set; }
+
+        /// <summary>Renders a sound at the given level and keeps it, so sliders stay instant.</summary>
+        public static byte[]? Wave(string id, double gain = 1.0)
+        {
+            int step = (int)Math.Round(Math.Clamp(gain, 0, 1) * 20);   // 5% steps
+            string key = id + "#" + step;
+            if (Cache.TryGetValue(key, out var cached)) return cached;
+            if (Cache.Count > 400) Cache.Clear();
+
+            double level = step / 20.0;
+            if (id == "menu-music")
+            {
+                var tune = Build(FullMenuTune(), level);
+                Cache[key] = tune;
+                return tune;
+            }
+            if (!Notes.TryGetValue(id, out var notes)) return null;
+            var built = Build(Voices(notes, !Plain.Contains(id)), level);
+            Cache[key] = built;
+            return built;
+        }
+
+        // ------------------------------------------------------------------ voices
+        private sealed class MsSample
+        {
+            public long Start;
+            public int Length;
+            public double Freq, Amp, Decay, Vibrato, Bend;
+            public bool Bell;
+        }
+
+        private static readonly int[] Melody =
+        {
+            // bar 1            bar 2             bar 3            bar 4
+            76, 79, 84, 79,     81, 84, 88, 84,    79, 81, 83, 84,   81, 76, 72, 74,
+            76, 79, 84, 86,     88, 84, 79, 76,    77, 81, 84, 88,   86, 84, 79, 76
+        };
+
+        private static readonly int[] Bass = { 48, 43, 41, 43 };   // C3 G2 F2 G2
+
+        /// <summary>One pass of the tune, rendered as a whole loop with its own soft mix.</summary>
+        private static List<MsSample> FullMenuTune()
+        {
+            const double beat = 60000.0 / 96.0;     // 96 bpm
+            var list = new List<MsSample>();
+
+            // the welcome tune: eight bars in F major, 96 bpm, soft bass, plucky melody, little bells.
+            // melody: eight bars of four eighth notes, one per beat-half
+            for (int i = 0; i < Melody.Length; i++)
+            {
+                double start = i * beat * 0.5;
+                bool last = i % 4 == 3;
+                list.Add(new MsSample
+                {
+                    Start = (long)(start * SampleRate / 1000.0),
+                    Length = (int)((beat * (last ? 0.62 : 0.42)) * SampleRate / 1000.0),
+                    Freq = Midi(Melody[i]),
+                    Amp = last ? 0.24 : 0.20,
+                    Decay = 5.2,
+                    Vibrato = 0.5,
+                    Bend = 1.0
+                });
+                // a soft octave bell on the strong beats
+                if (i % 4 == 0)
+                {
+                    list.Add(new MsSample
+                    {
+                        Start = (long)(start * SampleRate / 1000.0),
+                        Length = (int)(beat * 1.6 * SampleRate / 1000.0),
+                        Freq = Midi(Melody[i] + 12),
+                        Amp = 0.07,
+                        Decay = 2.6,
+                        Bell = true
+                    });
+                }
+            }
+
+            // bass: one warm note per bar, two octaves down
+            for (int bar = 0; bar < Bass.Length; bar++)
+            {
+                list.Add(new MsSample
+                {
+                    Start = (long)(bar * beat * 4 * SampleRate / 1000.0),
+                    Length = (int)(beat * 3.6 * SampleRate / 1000.0),
+                    Freq = Midi(Bass[bar]),
+                    Amp = 0.16,
+                    Decay = 1.5,
+                    Vibrato = 0.2
+                });
+            }
+
+            return list;
+        }
+
+        private static double Midi(int note) => 440.0 * Math.Pow(2, (note - 69) / 12.0);
+
+        private static List<MsSample> Voices((double F, double Ms)[] notes, bool cute)
+        {
+            var list = new List<MsSample>();
+            long at = 0;
             foreach (var (freq, ms) in notes)
             {
-                int count = (int)(SampleRate * ms / 1000.0);
-                int attack = Math.Max(1, (int)(SampleRate * 0.006));
-                int release = Math.Max(1, (int)(SampleRate * 0.035));
-                for (int i = 0; i < count; i++)
+                list.Add(new MsSample
+                {
+                    Start = at,
+                    Length = (int)(ms * SampleRate / 1000.0),
+                    Freq = freq,
+                    Amp = 0.30,
+                    Decay = cute ? 3.4 : 0.2,
+                    Vibrato = cute ? 0.55 : 0,
+                    Bend = cute ? 1.035 : 1.0
+                });
+                at += (long)(ms * SampleRate / 1000.0) + (long)(SampleRate * (cute ? 0.016 : 0.012));
+            }
+            return list;
+        }
+
+        /// <summary>Mixes the notes into one WAV file.</summary>
+        private static byte[] Build(List<MsSample> notes, double level)
+        {
+            long total = 0;
+            foreach (var n in notes) total = Math.Max(total, n.Start + n.Length);
+            total += SampleRate / 5;                        // a little tail so the last note fades out
+            var mix = new double[total];
+
+            foreach (var n in notes)
+            {
+                int attack = Math.Max(1, (int)(SampleRate * 0.004));
+                int release = Math.Max(1, (int)(SampleRate * 0.045));
+                double wobble = n.Vibrato;
+                for (int i = 0; i < n.Length; i++)
                 {
                     double t = i / (double)SampleRate;
-                    double env = Math.Min(1.0, i / (double)attack) * Math.Min(1.0, (count - i) / (double)release);
-                    double wave = Math.Sin(2 * Math.PI * freq * t) * 0.34
-                                + Math.Sin(2 * Math.PI * freq * 2 * t) * 0.06;
-                    samples.Add((short)(wave * env * 0.55 * short.MaxValue));
+                    double u = i / (double)n.Length;
+                    double env = Math.Min(1.0, i / (double)attack) * Math.Min(1.0, (n.Length - i) / (double)release);
+                    env *= Math.Exp(-n.Decay * u);
+                    double glide = 1.0 + (n.Bend - 1.0) * Math.Exp(-24.0 * u);
+                    double vib = 1.0 + wobble * 0.006 * Math.Sin(2 * Math.PI * 5.6 * t);
+                    double phase = 2 * Math.PI * n.Freq * glide * vib * t;
+
+                    double wave = n.Bell
+                        ? Math.Sin(phase) * 0.6 + Math.Sin(phase * 2.01) * 0.25 + Math.Sin(phase * 3.02) * 0.12
+                        : Math.Sin(phase) * 0.62 + Math.Sin(2 * phase) * 0.16 + Math.Sin(3 * phase) * 0.06;
+
+                    mix[n.Start + i] += wave * env * n.Amp;
                 }
-                int gap = (int)(SampleRate * 0.012);
-                for (int i = 0; i < gap; i++) samples.Add(0);
             }
+
+            // gentle low-pass so the sines stay soft, then normalise
+            double prev = 0;
+            for (int i = 0; i < mix.Length; i++)
+            {
+                mix[i] = mix[i] * 0.78 + prev * 0.22;
+                prev = mix[i];
+            }
+
+            double peak = 0;
+            foreach (var v in mix) peak = Math.Max(peak, Math.Abs(v));
+            double gain = peak > 0 ? Math.Min(1.0, 0.62 / peak) : 0;
+            gain *= Math.Clamp(level, 0, 1);
 
             using var msOut = new MemoryStream();
             using var bw = new BinaryWriter(msOut);
-            int dataBytes = samples.Count * 2;
+            int dataBytes = mix.Length * 2;
             bw.Write(System.Text.Encoding.ASCII.GetBytes("RIFF"));
             bw.Write(36 + dataBytes);
             bw.Write(System.Text.Encoding.ASCII.GetBytes("WAVE"));
@@ -85,7 +317,7 @@ namespace TeluzaPets.Core
             bw.Write((short)16);
             bw.Write(System.Text.Encoding.ASCII.GetBytes("data"));
             bw.Write(dataBytes);
-            foreach (var s in samples) bw.Write(s);
+            foreach (var v in mix) bw.Write((short)Math.Clamp(v * gain * short.MaxValue, short.MinValue, short.MaxValue));
             return msOut.ToArray();
         }
     }

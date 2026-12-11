@@ -1,0 +1,149 @@
+<Window x:Class="TeluzaPets.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="clr-namespace:TeluzaPets.UI"
+        Title="TeluzaPets" Width="340" Height="452"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        ResizeMode="NoResize" ShowInTaskbar="False" Topmost="True"
+        WindowStartupLocation="Manual" SnapsToDevicePixels="True" UseLayoutRounding="True"
+        PreviewMouseLeftButtonDown="OnRootMouseDown"
+        PreviewMouseMove="OnRootMouseMove"
+        PreviewMouseLeftButtonUp="OnRootMouseUp">
+    <Grid x:Name="DragPanel" Background="Transparent" Margin="14">
+        <Border x:Name="Device" CornerRadius="142,142,104,104" BorderThickness="0" Background="Transparent">
+            <Border.Effect>
+                <DropShadowEffect BlurRadius="28" ShadowDepth="9" Direction="270" Opacity="0.48" Color="#000000" />
+            </Border.Effect>
+            <Grid>
+                <ui:DeviceShell x:Name="Shell" IsHitTestVisible="False" />
+
+                <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="198" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <!-- header -->
+                <Grid Grid.Row="0" Margin="0,20,0,4">
+                    <TextBlock Text="T E L U Z A  &#x00B7;  P E T S" FontFamily="Consolas" FontWeight="Bold"
+                               FontSize="10" Foreground="#D8F8F2" HorizontalAlignment="Center">
+                        <TextBlock.Effect>
+                            <DropShadowEffect Color="#B0000000" BlurRadius="4" ShadowDepth="1" />
+                        </TextBlock.Effect>
+                    </TextBlock>
+                    <Ellipse x:Name="Led" Width="7" Height="7" Fill="#8CFFC9"
+                             HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,26,0">
+                        <Ellipse.Effect>
+                            <DropShadowEffect Color="#8CFFC9" BlurRadius="8" ShadowDepth="0" />
+                        </Ellipse.Effect>
+                    </Ellipse>
+                </Grid>
+
+                <!-- screen -->
+                <Border Grid.Row="1" Margin="20,0,20,2" CornerRadius="26" Background="#CC0C201D" Padding="7"
+                        BorderBrush="#553D7E6D" BorderThickness="1">
+                    <Border CornerRadius="18" Background="#07130D" ClipToBounds="True">
+                        <Grid>
+                            <ui:PetView x:Name="PetCanvas" />
+
+                            <Grid x:Name="PickerLayer" Background="#E607130D" Visibility="Collapsed"
+                                  MouseLeftButtonDown="OnPickerLayerDown">
+                                <Border x:Name="PickerCard" VerticalAlignment="Center" Margin="12"
+                                        Background="#0B1A13" BorderBrush="#2E5C46" BorderThickness="1"
+                                        CornerRadius="14" Padding="8">
+                                    <StackPanel>
+                                        <TextBlock x:Name="PickerTitle" Text="FEED" FontFamily="Consolas"
+                                                   FontWeight="Bold" FontSize="9" Foreground="#7FE7B7"
+                                                   Margin="2,0,0,6" />
+                                        <WrapPanel x:Name="PickerItems" HorizontalAlignment="Center" />
+                                        <TextBlock Text="tap outside to close" FontSize="8" Foreground="#4E7A64"
+                                                   HorizontalAlignment="Center" Margin="0,6,0,0" />
+                                    </StackPanel>
+                                </Border>
+                            </Grid>
+                        </Grid>
+                    </Border>
+                </Border>
+
+                <!-- power / minimize hardware, bottom corners (screwed into the case) -->
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Bottom"
+                            Margin="20,0,0,12">
+                    <Ellipse Width="5" Height="5" Margin="0,1,6,0" VerticalAlignment="Center"
+                             Stroke="#8AB5CEC8" StrokeThickness="1" />
+                    <Button x:Name="PowerButton" Style="{StaticResource CaptionButtonStyle}"
+                            Click="OnPowerClick" ToolTip="Power on / off (Ctrl+Alt+P)">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock x:Name="PowerGlyph" Text="&#x23FB;" FontFamily="Segoe UI Symbol"
+                                       FontSize="9" Foreground="#8CFFC9" VerticalAlignment="Center"
+                                       Margin="0,-1,4,0" />
+                            <TextBlock Text="POWER" Style="{StaticResource DeviceCaption}" FontSize="7.5"
+                                       Foreground="#B9E6DF" Margin="0" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top"
+                            Margin="0,14,20,0">
+                    <Button x:Name="MinimizeButton" Style="{StaticResource CaptionButtonStyle}"
+                            Click="OnMinimizeClick" ToolTip="Minimize to tray (Ctrl+Alt+M to bring it back)">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="&#x02C5;" FontFamily="Segoe UI" FontSize="10" Foreground="#DDFBF4"
+                                       VerticalAlignment="Center" Margin="0,-3,4,0" />
+                            <TextBlock Text="MINIMIZE" Style="{StaticResource DeviceCaption}" FontSize="7.5"
+                                       Foreground="#B9E6DF" Margin="0" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+                    <Ellipse Width="5" Height="5" Margin="6,1,0,0" VerticalAlignment="Center"
+                             Stroke="#8AB5CEC8" StrokeThickness="1" />
+                </StackPanel>
+
+                <!-- buttons -->
+                <Grid Grid.Row="2" VerticalAlignment="Center" Margin="30,12,30,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition />
+                        <ColumnDefinition />
+                        <ColumnDefinition />
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Grid.Column="0" HorizontalAlignment="Center">
+                        <Button Style="{StaticResource DeviceButtonStyle}" Click="OnFeedClick" ToolTip="Feed">
+                            <TextBlock Text="A" FontFamily="Consolas" FontWeight="Bold" FontSize="19" />
+                        </Button>
+                        <TextBlock Text="FEED" Style="{StaticResource DeviceCaption}" />
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="1" HorizontalAlignment="Center">
+                        <Button Style="{StaticResource DeviceButtonStyle}" Click="OnPlayClick" ToolTip="Play">
+                            <TextBlock Text="B" FontFamily="Consolas" FontWeight="Bold" FontSize="19" />
+                        </Button>
+                        <TextBlock Text="PLAY" Style="{StaticResource DeviceCaption}" />
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="2" HorizontalAlignment="Center">
+                        <Button Style="{StaticResource DeviceButtonStyle}" Click="OnMenuClick" ToolTip="Care center">
+                            <TextBlock Text="C" FontFamily="Consolas" FontWeight="Bold" FontSize="19" />
+                        </Button>
+                        <TextBlock Text="MENU" Style="{StaticResource DeviceCaption}" />
+                    </StackPanel>
+                </Grid>
+
+                <!-- footer -->
+                <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Center"
+                            VerticalAlignment="Center" Margin="0,0,0,11">
+                    <Ellipse Width="2.5" Height="2.5" Fill="#66DFFFFF" Margin="0,0,3,0" />
+                    <Ellipse Width="2.5" Height="2.5" Fill="#66DFFFFF" Margin="0,0,3,0" />
+                    <Ellipse Width="2.5" Height="2.5" Fill="#66DFFFFF" Margin="0,0,3,0" />
+                    <TextBlock Text="drag to move &#x00B7; right-click for quick actions" FontSize="8"
+                               Foreground="#B9E6DF" Margin="7,0,0,0">
+                        <TextBlock.Effect>
+                            <DropShadowEffect Color="#B0000000" BlurRadius="3" ShadowDepth="1" />
+                        </TextBlock.Effect>
+                    </TextBlock>
+                </StackPanel>
+                </Grid>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>

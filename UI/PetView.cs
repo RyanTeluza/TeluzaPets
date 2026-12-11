@@ -1,0 +1,930 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Windows;
+using System.Windows.Media;
+using TeluzaPets.Core;
+
+namespace TeluzaPets.UI
+{
+    public sealed class PetView : FrameworkElement
+    {
+        private sealed class Particle
+        {
+            public double X, Y, VX, VY, Life, MaxLife, Size, Rot;
+            public string Kind = "heart";
+            public Color Color;
+        }
+
+        private static readonly Geometry HeartGeo = Geometry.Parse(
+            "M50,88 C20,64 6,46 6,30 C6,14 22,8 34,8 C43,8 48,13 50,18 C52,13 57,8 66,8 C78,8 94,14 94,30 C94,46 80,64 50,88 Z");
+
+        private PetState _pet = new();
+        private AppSettings _settings = new();
+        private readonly Random _rnd = new();
+        private readonly List<Particle> _parts = new();
+
+        private double _t;
+        private double _blinkTimer = 3;
+        private double _blinkT;
+        private double _eatLeft;
+        private string _eatGlyph = "";
+        private Color _eatColor = Colors.White;
+        private double _msgLeft;
+        private string _msg = "";
+        private double _ambientTimer = 1.5;
+
+        private SpeciesDef _species = GameData.SpeciesOf("mochi");
+        private SolidColorBrush _body = Brushes.White, _accent = Brushes.White,
+            _belly = Brushes.White, _blush = Brushes.White, _dark = Brushes.Black;
+        private LinearGradientBrush _bodyGrad = new();
+        private LinearGradientBrush _bgDay = new(), _bgNight = new();
+
+        private static readonly double[] StarX = new double[28];
+        private static readonly double[] StarY = new double[28];
+        private static readonly double[] StarP = new double[28];
+        private static readonly double[] StarS = new double[28];
+
+        static PetView()
+        {
+            var r = new Random(12345);
+            for (int i = 0; i < StarX.Length; i++)
+            {
+                StarX[i] = r.NextDouble();
+                StarY[i] = r.NextDouble() * 0.75;
+                StarP[i] = r.NextDouble() * Math.PI * 2;
+                StarS[i] = 0.6 + r.NextDouble() * 1.3;
+            }
+            HeartGeo.Freeze();
+        }
+
+        public PetView()
+        {
+            HeartGeo.Freeze();
+            RefreshTheme();
+            _bgDay = new LinearGradientBrush(
+                ColorUtil.Parse("#0B2017", Colors.Black),
+                ColorUtil.Parse("#06110C", Colors.Black), 90);
+            _bgNight = new LinearGradientBrush(
+                ColorUtil.Parse("#071421", Colors.Black),
+                ColorUtil.Parse("#040A11", Colors.Black), 90);
+            _bgDay.Freeze();
+            _bgNight.Freeze();
+        }
+
+        public void Bind(PetState pet, AppSettings settings)
+        {
+            _pet = pet;
+            _settings = settings;
+            RefreshTheme();
+            InvalidateVisual();
+        }
+
+        public void RefreshTheme()
+        {
+            _species = GameData.SpeciesOf(_pet.Species);
+            var bodyColor = ColorUtil.Parse(_species.Body, Color.FromRgb(143, 227, 196));
+            var accentColor = ColorUtil.Parse(_species.Accent, Color.FromRgb(79, 180, 147));
+            _body = ColorUtil.Brush(_species.Body, bodyColor);
+            _accent = ColorUtil.Brush(_species.Accent, accentColor);
+            _belly = ColorUtil.Brush(_species.Belly, Colors.White);
+            _blush = ColorUtil.Brush(_species.Blush, Color.FromRgb(255, 159, 178));
+            _dark = ColorUtil.WithAlpha(ColorUtil.Shade(bodyColor, -0.55), 255);
+
+            _bodyGrad = new LinearGradientBrush(ColorUtil.Shade(bodyColor, 0.30), bodyColor, 90);
+            _bodyGrad.Freeze();
+            InvalidateVisual();
+        }
+
+        public void ResetForNewPet()
+        {
+            _parts.Clear();
+            _eatLeft = 0;
+            _msgLeft = 0;
+            _t = 0;
+            RefreshTheme();
+        }
+
+        public void Advance(double dt)
+        {
+            dt = Math.Clamp(dt, 0, 0.12);
+            _t += dt;
+
+            // power-down fade: the LCD dims over ~1.4s instead of snapping to black
+            double target = _powerOff ? 0 : 1;
+            if (Math.Abs(_powerLevel - target) > 0.001)
+            {
+                _powerLevel += Math.Sign(target - _powerLevel) * Math.Min(Math.Abs(target - _powerLevel), dt / 1.4);
+                InvalidateVisual();
+            }
+            else _powerLevel = target;
+
+            _blinkTimer -= dt;
+            if (_blinkTimer <= 0)
+            {
+                _blinkT = 0.14;
+                _blinkTimer = 2.2 + _rnd.NextDouble() * 3.6;
+            }
+            if (_blinkT > 0) _blinkT = Math.Max(0, _blinkT - dt);
+
+            if (_eatLeft > 0) _eatLeft = Math.Max(0, _eatLeft - dt);
+            if (_msgLeft > 0) _msgLeft = Math.Max(0, _msgLeft - dt);
+
+            if (_settings.Particles)
+            {
+                _ambientTimer -= dt;
+                if (_ambientTimer <= 0 && !_pet.Asleep && !_pet.IsEgg)
+                {
+                    _ambientTimer = 1.4 + _rnd.NextDouble() * 2.2;
+                    if (_pet.Mood == "happy")
+                    {
+                        Spawn("spark", ColorUtil.Parse("#FFD166", Colors.Gold), 4);
+                    }
+                }
+            }
+
+            for (int i = _parts.Count - 1; i >= 0; i--)
+            {
+                var p = _parts[i];
+                p.Life -= dt;
+                p.X += p.VX * dt;
+                p.Y += p.VY * dt;
+                if (p.Kind == "heart") p.VY += 14 * dt;
+                else if (p.Kind == "bubble") p.X += Math.Sin(p.Life * 9 + p.Rot) * 12 * dt;
+                if (p.Life <= 0) _parts.RemoveAt(i);
+            }
+
+            InvalidateVisual();
+        }
+
+        public void PetIt()
+        {
+            for (int i = 0; i < 3; i++) Spawn("heart", ColorUtil.Parse("#FF8FB1", Colors.Pink), 12);
+        }
+
+        public void Eat(string glyph, string colorHex)
+        {
+            _eatGlyph = glyph;
+            _eatColor = ColorUtil.Parse(colorHex, Colors.White);
+            _eatLeft = 1.5;
+            Spawn("spark", _eatColor, 5);
+        }
+
+        public void ClearMessage()
+        {
+            _msgLeft = 0;
+            _msg = "";
+            InvalidateVisual();
+        }
+
+        public void Sparkle(string colorHex, int count = 9)
+        {
+            Spawn("spark", ColorUtil.Parse(colorHex, Colors.Gold), count);
+        }
+
+        public void Bubbles()
+        {
+            Spawn("bubble", ColorUtil.Parse("#9FE8FF", Colors.LightBlue), 10);
+        }
+
+        /// <summary>Seconds left on the current eat/pick animation (0 when idle).</summary>
+        public double EatLeft => _eatLeft;
+
+        public void ShowMessage(string text, double seconds = 3.5)
+        {
+            _msg = text ?? "";
+            _msgLeft = seconds;
+            InvalidateVisual();
+        }
+
+        private void Spawn(string kind, Color color, int count)
+        {
+            var sp = GameData.SpeciesOf(_pet.Species);
+            double sx = 16, sy = 16;
+            for (int i = 0; i < count; i++)
+            {
+                double baseY = kind == "spark" ? ActualHeight * 0.36 : ActualHeight * 0.46;
+                _parts.Add(new Particle
+                {
+                    Kind = kind,
+                    X = sx + ActualWidth * 0.5 + (_rnd.NextDouble() - 0.5) * ActualWidth * 0.45,
+                    Y = sy + baseY + (_rnd.NextDouble() - 0.4) * ActualHeight * 0.22,
+                    VX = (_rnd.NextDouble() - 0.5) * (kind == "bubble" ? 16 : 34),
+                    VY = kind == "bubble" ? -20 - _rnd.NextDouble() * 20 : -26 - _rnd.NextDouble() * 22,
+                    MaxLife = kind == "spark" ? 0.7 + _rnd.NextDouble() * 0.5 : 1.0 + _rnd.NextDouble() * 0.8,
+                    Life = 1,
+                    Size = kind == "heart" ? 8 + _rnd.NextDouble() * 6
+                         : kind == "bubble" ? 2.5 + _rnd.NextDouble() * 3.5
+                         : 2.5 + _rnd.NextDouble() * 2.5,
+                    Rot = _rnd.NextDouble() * 6.28,
+                    Color = color
+                });
+            }
+            foreach (var p in _parts) p.Life = p.MaxLife;
+            InvalidateVisual();
+        }
+
+        public bool ForceNight { get; set; }
+
+        /// <summary>When the device is powered off the LCD goes dark and the pet sleeps.</summary>
+        public bool PowerOff
+        {
+            get => _powerOff;
+            set
+            {
+                if (_powerOff == value) return;
+                _powerOff = value;
+                if (value) _powerLevel = 1;
+                InvalidateVisual();
+            }
+        }
+
+        private bool _powerOff;
+        private double _powerLevel = 1;
+
+        private void DrawPowerOff(DrawingContext dc, double w, double h)
+        {
+            double k = Math.Clamp(1 - _powerLevel, 0, 1);
+            var black = new SolidColorBrush(Color.FromRgb(12, 22, 20));
+            black.Freeze();
+            dc.PushOpacity(k);
+            dc.DrawRoundedRectangle(black, null, new Rect(0, 0, w, h), 18, 18);
+
+            // what is still on the glass when the lights are out
+            double a = Math.Max(0, Math.Min(1, _powerLevel));
+            // what is still on the glass when the lights are out: the buddy, on a dark screen
+            if (!_pet.IsEgg)
+            {
+                dc.PushOpacity(0.34 * a);
+                DrawPet(dc, w, h, true);
+                dc.Pop();
+            }
+
+            // slow scanline shimmer so the dark screen still looks "on"
+            var sheen = new LinearGradientBrush(Color.FromArgb(0, 140, 240, 210), Color.FromArgb(0, 0, 0, 0),
+                90);
+            sheen.Freeze();
+            double y = (h * ((_t * 0.06) % 1));
+            var band = new LinearGradientBrush(Color.FromArgb(0, 120, 220, 200),
+                Color.FromArgb(0, 0, 0, 0), 90);
+            band.GradientStops.Insert(1, new GradientStop(Color.FromArgb((byte)(34 * a), 120, 220, 200), 0.5));
+            band.Freeze();
+            dc.PushOpacity(a);
+            dc.DrawRectangle(band, null, new Rect(0, y, w, 2));
+            dc.Pop();
+
+            // a tiny standby light
+            double cx = w - 16, cy = 14;
+            var dot = new SolidColorBrush(Color.FromArgb((byte)(70 * a), 140, 255, 190));
+            dot.Freeze();
+            dc.DrawEllipse(dot, null, new Point(cx, cy), 1.8, 1.8);
+            dc.Pop();
+        }
+
+        private static Brush SolidBrush(Color c)
+        {
+            var b = new SolidColorBrush(c);
+            b.Freeze();
+            return b;
+        }
+
+        protected override void OnRender(DrawingContext dc)
+        {
+            double w = ActualWidth, h = ActualHeight;
+            if (w < 20 || h < 20) return;
+
+            bool night = _settings.DayNight && (ForceNight ||
+                         DateTime.Now.Hour >= 20 || DateTime.Now.Hour < 7);
+
+            if (_powerOff)
+            {
+                DrawPowerOff(dc, w, h);
+                return;
+            }
+
+            dc.DrawRoundedRectangle(night ? _bgNight : _bgDay, null, new Rect(0, 0, w, h), 18, 18);
+
+            if (night)
+            {
+                DrawStars(dc, w, h);
+            }
+
+            if (_settings.ShowBars) DrawBars(dc, w);
+
+            if (_pet.IsEgg)
+            {
+                DrawEgg(dc, w, h);
+            }
+            else
+            {
+                DrawPet(dc, w, h, night);
+            }
+
+            DrawParticles(dc);
+
+            if (_eatLeft > 0 && _eatGlyph.Length > 0)
+            {
+                double alpha = Math.Min(1, _eatLeft / 0.5);
+                var ft = Txt(_eatGlyph, 22, ColorUtil.WithAlpha(_eatColor, (byte)(alpha * 255)), FontWeights.Normal, "Segoe UI");
+                double ex = w * 0.5 + PetSize(w, h) * 0.62;
+                double ey = h * 0.52 + Math.Sin(_t * 9) * 3;
+                dc.DrawText(ft, new Point(ex - ft.Width / 2, ey));
+            }
+
+            if (_pet.Asleep && !_pet.IsEgg)
+            {
+                DrawZzz(dc, w, h);
+            }
+
+            if (_msgLeft > 0 && _msg.Length > 0)
+            {
+                DrawMessage(dc, w, h, _msg, Math.Min(1, _msgLeft / 0.4));
+            }
+
+            DrawFooter(dc, w, h);
+        }
+
+        private double PetSize(double w, double h)
+        {
+            double stage = _pet.StageId switch
+            {
+                "egg" => 0.66,
+                "baby" => 0.74,
+                "child" => 0.88,
+                _ => 1.0
+            };
+            return Math.Min(w, h) * 0.42 * stage * Math.Clamp(_settings.PetScale, 0.7, 1.3);
+        }
+
+        private void DrawBars(DrawingContext dc, double w)
+        {
+            double pad = 10, gap = 5;
+            double bw = (w - pad * 2 - gap * 4) / 5.0;
+            if (bw < 8) return;
+
+            var stats = new (string Label, double Value, Color Color)[]
+            {
+                ("FOOD", _pet.Fullness, ColorUtil.Parse("#FFB86B", Colors.Orange)),
+                ("JOY", _pet.Joy, ColorUtil.Parse("#FF8FB1", Colors.Pink)),
+                ("PWR", _pet.Energy, ColorUtil.Parse("#7FD7FF", Colors.LightBlue)),
+                ("HYG", _pet.Hygiene, ColorUtil.Parse("#B3A6FF", Colors.MediumPurple)),
+                ("HP", _pet.Health, ColorUtil.Parse("#7FE7B7", Colors.MintCream))
+            };
+
+            for (int i = 0; i < stats.Length; i++)
+            {
+                double x = pad + i * (bw + gap);
+                var (label, value, color) = stats[i];
+                if (value < 20)
+                {
+                    double pulse = 0.55 + 0.45 * Math.Sin(_t * 6 + i);
+                    color = ColorUtil.Shade(ColorUtil.Parse("#FF6B6B", Colors.Red), pulse * 0.15);
+                }
+
+                var ft = Txt(label, 6.5, ColorUtil.WithAlpha(ColorUtil.Parse("#BFF6DD", Colors.White), 150), FontWeights.Bold);
+                dc.DrawText(ft, new Point(x + (bw - ft.Width) / 2, 5));
+
+                double barY = 15;
+                dc.DrawRoundedRectangle(ColorUtil.WithAlpha(Colors.White, 20), null, new Rect(x, barY, bw, 4.5), 2.2, 2.2);
+
+                double fill = Math.Clamp(value / 100.0, 0, 1);
+                if (fill > 0.005)
+                {
+                    dc.DrawRoundedRectangle(ColorUtil.WithAlpha(color, 235), null,
+                        new Rect(x, barY, Math.Max(2.5, bw * fill), 4.5), 2.2, 2.2);
+                }
+            }
+        }
+
+        private void DrawStars(DrawingContext dc, double w, double h)
+        {
+            for (int i = 0; i < StarX.Length; i++)
+            {
+                double tw = 0.35 + 0.45 * (0.5 + 0.5 * Math.Sin(_t * 0.8 + StarP[i]));
+                var c = Color.FromArgb((byte)(tw * 180), 190, 230, 255);
+                dc.DrawEllipse(new SolidColorBrush(c), null,
+                    new Point(StarX[i] * w, StarY[i] * h), StarS[i], StarS[i]);
+            }
+
+            var moon = Color.FromArgb(70, 220, 240, 255);
+            dc.DrawEllipse(new SolidColorBrush(moon), null, new Point(w * 0.88, h * 0.15), 8, 8);
+            dc.DrawEllipse(nightBrush, null, new Point(w * 0.90, h * 0.135), 7, 7);
+        }
+
+        private static readonly SolidColorBrush nightBrush = new(Color.FromArgb(255, 7, 18, 26));
+
+        private void DrawEgg(DrawingContext dc, double w, double h)
+        {
+            double s = PetSize(w, h);
+            double cx = w / 2, cy = h * 0.55;
+            double wobble = Math.Sin(_t * 2.4) * 3.5;
+
+            dc.PushTransform(new RotateTransform(wobble, cx, cy));
+
+            dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(30, 0, 0, 0)), null,
+                new Point(cx + 2, cy + s * 0.95), s * 0.52, s * 0.10);
+
+            var eggBrush = new LinearGradientBrush(
+                Color.FromRgb(255, 250, 238), Color.FromRgb(226, 212, 186), 90);
+            dc.DrawEllipse(eggBrush, new Pen(new SolidColorBrush(Color.FromRgb(200, 185, 158)), 1),
+                new Point(cx, cy), s * 0.62, s * 0.76);
+
+            var spot = new SolidColorBrush(Color.FromArgb(70, 143, 227, 196));
+            var spots = new[]
+            {
+                (-0.28, -0.30, 0.10), (0.24, -0.14, 0.13), (-0.18, 0.16, 0.09),
+                (0.28, 0.30, 0.08), (0.02, -0.44, 0.06)
+            };
+            foreach (var (dx, dy, r) in spots)
+            {
+                dc.DrawEllipse(spot, null, new Point(cx + dx * s, cy + dy * s), r * s, r * s);
+            }
+
+            if (_pet.AgeSeconds > 30)
+            {
+                var crack = new Pen(new SolidColorBrush(Color.FromArgb(150, 120, 108, 88)), 1.4);
+                var g = new StreamGeometry();
+                using (var c = g.Open())
+                {
+                    c.BeginFigure(new Point(cx - s * 0.16, cy - s * 0.10), false, false);
+                    c.LineTo(new Point(cx - s * 0.02, cy + s * 0.02), true, false);
+                    c.LineTo(new Point(cx + s * 0.10, cy - s * 0.08), true, false);
+                    c.LineTo(new Point(cx + s * 0.20, cy + s * 0.03), true, false);
+                }
+                dc.DrawGeometry(null, crack, g);
+            }
+
+            dc.Pop();
+
+            string hint = _pet.AgeSeconds > 33 ? "almost hatching..." : "shh... it's an egg";
+            if (_msgLeft <= 0)
+            {
+                DrawTextCentered(dc, hint, 8.5,
+                    ColorUtil.WithAlpha(ColorUtil.Parse("#8ED9B4", Colors.White), 190), w / 2, cy + s * 0.95);
+            }
+        }
+
+        private void DrawPet(DrawingContext dc, double w, double h, bool night)
+        {
+            double s = PetSize(w, h);
+            if (s < 4) return;
+
+            double cx = w / 2;
+            double bob = Math.Sin(_t * 2.15) * s * 0.035;
+            if (_pet.Mood == "happy" && !_pet.Asleep)
+            {
+                bob += Math.Max(0, Math.Sin(_t * 4.2)) * s * 0.02;
+            }
+            double cy = h * 0.50 + bob;
+
+            var bodyColor = ColorUtil.Parse(_species.Body, Color.FromRgb(143, 227, 196));
+
+            dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(36, 0, 0, 0)), null,
+                new Point(cx, cy + s * 0.86), s * 0.60, s * 0.11);
+
+            DrawTail(dc, cx, cy, s);
+            DrawEars(dc, cx, cy, s);
+            DrawFeet(dc, cx, cy, s);
+
+            dc.DrawEllipse(_bodyGrad, new Pen(_accent, Math.Max(1, s * 0.012)),
+                new Point(cx, cy), s * 0.78, s * 0.73);
+
+            DrawArms(dc, cx, cy, s);
+
+            dc.DrawEllipse(ColorUtil.WithAlpha(ColorUtil.Parse(_species.Belly, Colors.White), 215), null,
+                new Point(cx, cy + s * 0.18), s * 0.44, s * 0.36);
+
+            DrawFace(dc, cx, cy, s);
+
+            if (_pet.Hygiene < 35)
+            {
+                var dirt = new SolidColorBrush(Color.FromArgb(
+                    (byte)(_pet.Hygiene < 20 ? 120 : 70), 96, 78, 52));
+                dc.DrawEllipse(dirt, null, new Point(cx - s * 0.42, cy - s * 0.22), s * 0.07, s * 0.05);
+                dc.DrawEllipse(dirt, null, new Point(cx + s * 0.36, cy + s * 0.34), s * 0.055, s * 0.04);
+                dc.DrawEllipse(dirt, null, new Point(cx + s * 0.18, cy - s * 0.40), s * 0.045, s * 0.035);
+            }
+
+            if (_pet.StageId == "adult" && _pet.CareScore >= 70)
+            {
+                DrawCrown(dc, cx, cy - s * 0.78, s);
+            }
+
+            if (_pet.Sick)
+            {
+                dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(34, 120, 255, 170)), null,
+                    new Point(cx, cy), s * 0.79, s * 0.74);
+                DrawSweat(dc, cx + s * 0.66, cy - s * 0.42, s);
+            }
+
+            _ = bodyColor;
+        }
+
+        private void DrawTail(DrawingContext dc, double cx, double cy, double s)
+        {
+            switch (_species.Tail)
+            {
+                case "puff":
+                    dc.DrawEllipse(_belly, new Pen(_accent, Math.Max(1, s * 0.012)),
+                        new Point(cx + s * 0.70, cy + s * 0.30), s * 0.17, s * 0.17);
+                    break;
+                case "curl":
+                {
+                    var g = new StreamGeometry();
+                    using (var c = g.Open())
+                    {
+                        c.BeginFigure(new Point(cx + s * 0.72, cy + s * 0.42), false, false);
+                        c.BezierTo(
+                            new Point(cx + s * 1.02, cy + s * 0.52),
+                            new Point(cx + s * 1.01, cy + s * 0.02),
+                            new Point(cx + s * 0.82, cy + s * 0.10), true, false);
+                    }
+                    dc.DrawGeometry(null, new Pen(_accent, Math.Max(1.2, s * 0.085))
+                    {
+                        StartLineCap = PenLineCap.Round,
+                        EndLineCap = PenLineCap.Round
+                    }, g);
+                    break;
+                }
+                case "thin":
+                {
+                    var g = new StreamGeometry();
+                    using (var c = g.Open())
+                    {
+                        c.BeginFigure(new Point(cx + s * 0.72, cy + s * 0.40), false, false);
+                        c.BezierTo(
+                            new Point(cx + s * 1.05, cy + s * 0.35),
+                            new Point(cx + s * 0.95, cy - s * 0.18),
+                            new Point(cx + s * 1.08, cy - s * 0.24), true, false);
+                    }
+                    dc.DrawGeometry(null, new Pen(_accent, Math.Max(1.2, s * 0.07))
+                    {
+                        StartLineCap = PenLineCap.Round,
+                        EndLineCap = PenLineCap.Round
+                    }, g);
+                    dc.DrawEllipse(_accent, null, new Point(cx + s * 1.08, cy - s * 0.25), s * 0.06, s * 0.06);
+                    break;
+                }
+            }
+        }
+
+        private void DrawEars(DrawingContext dc, double cx, double cy, double s)
+        {
+            double wiggle = Math.Sin(_t * 2.7) * 3.0;
+            switch (_species.Ears)
+            {
+                case "cat":
+                    DrawTriEar(dc, cx - s * 0.43, cy - s * 0.55, s * 0.42, s * 0.50, -18 + wiggle);
+                    DrawTriEar(dc, cx + s * 0.43, cy - s * 0.55, s * 0.42, s * 0.50, 18 - wiggle);
+                    break;
+                case "bunny":
+                    DrawBunnyEar(dc, cx - s * 0.26, cy - s * 0.72, s, -12 + wiggle * 0.5);
+                    DrawBunnyEar(dc, cx + s * 0.26, cy - s * 0.72, s, 12 - wiggle * 0.5);
+                    break;
+                case "round":
+                    dc.DrawEllipse(_body, new Pen(_accent, Math.Max(1, s * 0.012)),
+                        new Point(cx - s * 0.50, cy - s * 0.48), s * 0.20, s * 0.20);
+                    dc.DrawEllipse(_body, new Pen(_accent, Math.Max(1, s * 0.012)),
+                        new Point(cx + s * 0.50, cy - s * 0.48), s * 0.20, s * 0.20);
+                    break;
+                case "antenna":
+                {
+                    var g = new StreamGeometry();
+                    using (var c = g.Open())
+                    {
+                        c.BeginFigure(new Point(cx + s * 0.02, cy - s * 0.66), false, false);
+                        c.QuadraticBezierTo(
+                            new Point(cx + s * 0.02, cy - s * 0.95),
+                            new Point(cx + s * 0.18, cy - s * 0.98), true, false);
+                    }
+                    dc.DrawGeometry(null, new Pen(_accent, Math.Max(1.2, s * 0.045))
+                    {
+                        StartLineCap = PenLineCap.Round,
+                        EndLineCap = PenLineCap.Round
+                    }, g);
+                    var glow = new SolidColorBrush(Color.FromArgb(70, 255, 226, 122));
+                    dc.DrawEllipse(glow, null, new Point(cx + s * 0.19, cy - s * 0.99), s * 0.13, s * 0.13);
+                    dc.DrawEllipse(ColorUtil.Brush("#FFE27A"), null,
+                        new Point(cx + s * 0.19, cy - s * 0.99), s * 0.075, s * 0.075);
+                    break;
+                }
+                case "horns":
+                    DrawHorn(dc, cx - s * 0.34, cy - s * 0.62, s, -1);
+                    DrawHorn(dc, cx + s * 0.34, cy - s * 0.62, s, 1);
+                    break;
+            }
+        }
+
+        private void DrawTriEar(DrawingContext dc, double x, double y, double w, double h, double angle)
+        {
+            dc.PushTransform(new RotateTransform(angle, x, y));
+            var g = new StreamGeometry();
+            using (var c = g.Open())
+            {
+                c.BeginFigure(new Point(x - w / 2, y + h / 2), true, true);
+                c.LineTo(new Point(x, y - h / 2), true, false);
+                c.LineTo(new Point(x + w / 2, y + h / 2), true, false);
+            }
+            dc.DrawGeometry(_body, new Pen(_accent, 1), g);
+
+            var inner = new StreamGeometry();
+            using (var c = inner.Open())
+            {
+                c.BeginFigure(new Point(x - w * 0.22, y + h * 0.34), true, true);
+                c.LineTo(new Point(x, y - h * 0.16), true, false);
+                c.LineTo(new Point(x + w * 0.22, y + h * 0.34), true, false);
+            }
+            dc.DrawGeometry(ColorUtil.WithAlpha(ColorUtil.Parse(_species.Blush, Colors.Pink), 150), null, inner);
+            dc.Pop();
+        }
+
+        private void DrawBunnyEar(DrawingContext dc, double x, double y, double s, double angle)
+        {
+            dc.PushTransform(new RotateTransform(angle, x, y));
+            dc.DrawEllipse(_body, new Pen(_accent, Math.Max(1, s * 0.012)),
+                new Point(x, y), s * 0.145, s * 0.31);
+            dc.DrawEllipse(ColorUtil.WithAlpha(ColorUtil.Parse(_species.Blush, Colors.Pink), 120), null,
+                new Point(x, y), s * 0.075, s * 0.22);
+            dc.Pop();
+        }
+
+        private void DrawHorn(DrawingContext dc, double x, double y, double s, int dir)
+        {
+            var g = new StreamGeometry();
+            using (var c = g.Open())
+            {
+                c.BeginFigure(new Point(x - s * 0.10, y + s * 0.12), true, true);
+                c.QuadraticBezierTo(
+                    new Point(x + dir * s * 0.02, y - s * 0.26),
+                    new Point(x + dir * s * 0.16, y - s * 0.20), true, false);
+                c.LineTo(new Point(x + s * 0.10, y + s * 0.12), true, false);
+            }
+            dc.DrawGeometry(_accent, new Pen(_dark, 1), g);
+        }
+
+        private void DrawFeet(DrawingContext dc, double cx, double cy, double s)
+        {
+            dc.DrawEllipse(_accent, null, new Point(cx - s * 0.30, cy + s * 0.70), s * 0.21, s * 0.10);
+            dc.DrawEllipse(_accent, null, new Point(cx + s * 0.30, cy + s * 0.70), s * 0.21, s * 0.10);
+        }
+
+        private void DrawArms(DrawingContext dc, double cx, double cy, double s)
+        {
+            double wave = Math.Sin(_t * 2.4) * 6;
+            dc.PushTransform(new RotateTransform(18 + wave, cx - s * 0.70, cy + s * 0.10));
+            dc.DrawEllipse(_body, new Pen(_accent, 1), new Point(cx - s * 0.70, cy + s * 0.10), s * 0.11, s * 0.17);
+            dc.Pop();
+            dc.PushTransform(new RotateTransform(-18 - wave, cx + s * 0.70, cy + s * 0.10));
+            dc.DrawEllipse(_body, new Pen(_accent, 1), new Point(cx + s * 0.70, cy + s * 0.10), s * 0.11, s * 0.17);
+            dc.Pop();
+        }
+
+        private void DrawFace(DrawingContext dc, double cx, double cy, double s)
+        {
+            bool asleep = _pet.Asleep;
+            string mood = _pet.Mood;
+            double blink = _blinkT > 0 ? Math.Sin((1 - _blinkT / 0.14) * Math.PI) : 0;
+            double eyeY = cy - s * 0.06;
+            double eyeDX = s * 0.25;
+            double eyeR = s * 0.095;
+
+            var eyeBrush = Color.FromRgb(18, 34, 27);
+
+            if (asleep)
+            {
+                var pen = new Pen(new SolidColorBrush(eyeBrush), Math.Max(1.4, s * 0.022))
+                { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+                DrawArc(dc, cx - eyeDX, eyeY, eyeR * 0.85, pen, true);
+                DrawArc(dc, cx + eyeDX, eyeY, eyeR * 0.85, pen, true);
+            }
+            else if (mood == "sick")
+            {
+                var pen = new Pen(new SolidColorBrush(eyeBrush), Math.Max(1.3, s * 0.02))
+                { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+                DrawCrossEye(dc, cx - eyeDX, eyeY, eyeR, pen);
+                DrawCrossEye(dc, cx + eyeDX, eyeY, eyeR, pen);
+            }
+            else
+            {
+                double ry = Math.Max(0.6, eyeR * (1 - blink * 0.92));
+                dc.DrawEllipse(new SolidColorBrush(eyeBrush), null,
+                    new Point(cx - eyeDX, eyeY), eyeR, ry);
+                dc.DrawEllipse(new SolidColorBrush(eyeBrush), null,
+                    new Point(cx + eyeDX, eyeY), eyeR, ry);
+
+                if (blink < 0.5)
+                {
+                    dc.DrawEllipse(Brushes.White, null,
+                        new Point(cx - eyeDX + eyeR * 0.32, eyeY - ry * 0.36), eyeR * 0.30, ry * 0.30);
+                    dc.DrawEllipse(Brushes.White, null,
+                        new Point(cx + eyeDX + eyeR * 0.32, eyeY - ry * 0.36), eyeR * 0.30, ry * 0.30);
+                }
+            }
+
+            // blush
+            dc.DrawEllipse(ColorUtil.WithAlpha(ColorUtil.Parse(_species.Blush, Colors.Pink), 120), null,
+                new Point(cx - s * 0.45, cy + s * 0.13), s * 0.11, s * 0.06);
+            dc.DrawEllipse(ColorUtil.WithAlpha(ColorUtil.Parse(_species.Blush, Colors.Pink), 120), null,
+                new Point(cx + s * 0.45, cy + s * 0.13), s * 0.11, s * 0.06);
+
+            double mouthY = cy + s * 0.20;
+            var penMouth = new Pen(new SolidColorBrush(eyeBrush), Math.Max(1.4, s * 0.022))
+            { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+
+            if (asleep)
+            {
+                dc.DrawEllipse(null, penMouth, new Point(cx, mouthY + s * 0.03), s * 0.035, s * 0.03);
+            }
+            else if (_eatLeft > 0)
+            {
+                double open = 0.05 + 0.03 * Math.Abs(Math.Sin(_t * 12));
+                dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(200, 90, 40, 50)), penMouth,
+                    new Point(cx, mouthY + s * 0.04), s * open, s * open * 0.9);
+            }
+            else if (mood == "sad" || mood == "hungry")
+            {
+                var g = new StreamGeometry();
+                using (var c = g.Open())
+                {
+                    c.BeginFigure(new Point(cx - s * 0.08, mouthY + s * 0.05), false, false);
+                    c.QuadraticBezierTo(new Point(cx, mouthY - s * 0.01), new Point(cx + s * 0.08, mouthY + s * 0.05), true, false);
+                }
+                dc.DrawGeometry(null, penMouth, g);
+            }
+            else if (mood == "sick")
+            {
+                var g = new StreamGeometry();
+                using (var c = g.Open())
+                {
+                    c.BeginFigure(new Point(cx - s * 0.09, mouthY), false, false);
+                    c.QuadraticBezierTo(new Point(cx - s * 0.03, mouthY + s * 0.04), new Point(cx, mouthY), true, false);
+                    c.QuadraticBezierTo(new Point(cx + s * 0.03, mouthY - s * 0.04), new Point(cx + s * 0.09, mouthY), true, false);
+                }
+                dc.DrawGeometry(null, penMouth, g);
+            }
+            else
+            {
+                var g = new StreamGeometry();
+                using (var c = g.Open())
+                {
+                    c.BeginFigure(new Point(cx - s * 0.10, mouthY), false, false);
+                    c.QuadraticBezierTo(new Point(cx, mouthY + s * 0.09), new Point(cx + s * 0.10, mouthY), true, false);
+                }
+                dc.DrawGeometry(null, penMouth, g);
+            }
+        }
+
+        private static void DrawArc(DrawingContext dc, double x, double y, double r, Pen pen, bool closedUp)
+        {
+            var g = new StreamGeometry();
+            using (var c = g.Open())
+            {
+                if (closedUp)
+                {
+                    c.BeginFigure(new Point(x - r, y), false, false);
+                    c.QuadraticBezierTo(new Point(x, y - r * 1.1), new Point(x + r, y), true, false);
+                }
+                else
+                {
+                    c.BeginFigure(new Point(x - r, y), false, false);
+                    c.QuadraticBezierTo(new Point(x, y + r * 1.1), new Point(x + r, y), true, false);
+                }
+            }
+            dc.DrawGeometry(null, pen, g);
+        }
+
+        private static void DrawCrossEye(DrawingContext dc, double x, double y, double r, Pen pen)
+        {
+            dc.DrawLine(pen, new Point(x - r * 0.7, y - r * 0.7), new Point(x + r * 0.7, y + r * 0.7));
+            dc.DrawLine(pen, new Point(x + r * 0.7, y - r * 0.7), new Point(x - r * 0.7, y + r * 0.7));
+        }
+
+        private void DrawCrown(DrawingContext dc, double cx, double y, double s)
+        {
+            var g = new StreamGeometry();
+            double w = s * 0.52, h = s * 0.26;
+            using (var c = g.Open())
+            {
+                c.BeginFigure(new Point(cx - w / 2, y + h / 2), true, true);
+                c.LineTo(new Point(cx - w / 2, y - h * 0.35), true, false);
+                c.LineTo(new Point(cx - w * 0.24, y + h * 0.05), true, false);
+                c.LineTo(new Point(cx, y - h * 0.62), true, false);
+                c.LineTo(new Point(cx + w * 0.24, y + h * 0.05), true, false);
+                c.LineTo(new Point(cx + w / 2, y - h * 0.35), true, false);
+                c.LineTo(new Point(cx + w / 2, y + h / 2), true, false);
+            }
+            var fill = new SolidColorBrush(Color.FromRgb(255, 209, 102));
+            dc.DrawGeometry(fill, new Pen(new SolidColorBrush(Color.FromRgb(196, 148, 44)), 1), g);
+            dc.DrawEllipse(new SolidColorBrush(Color.FromRgb(255, 244, 200)), null,
+                new Point(cx, y + h * 0.08), s * 0.045, s * 0.045);
+        }
+
+        private void DrawSweat(DrawingContext dc, double x, double y, double s)
+        {
+            var g = new StreamGeometry();
+            using (var c = g.Open())
+            {
+                c.BeginFigure(new Point(x, y - s * 0.10), true, true);
+                c.QuadraticBezierTo(new Point(x + s * 0.09, y + s * 0.02), new Point(x, y + s * 0.08), true, false);
+                c.QuadraticBezierTo(new Point(x - s * 0.09, y + s * 0.02), new Point(x, y - s * 0.10), true, false);
+            }
+            dc.DrawGeometry(new SolidColorBrush(Color.FromArgb(200, 140, 210, 255)), null, g);
+        }
+
+        private void DrawZzz(DrawingContext dc, double w, double h)
+        {
+            double s = PetSize(w, h);
+            for (int i = 0; i < 3; i++)
+            {
+                double phase = (_t * 0.7 + i * 0.33) % 1.0;
+                double size = 8 + i * 3.5 + phase * 3;
+                double x = w * 0.5 + s * 0.62 + phase * 10;
+                double y = h * 0.42 - s * 0.15 - phase * s * 0.55;
+                byte alpha = (byte)(200 * (1 - phase));
+                var ft = Txt("z", size, ColorUtil.WithAlpha(ColorUtil.Parse("#BFF6DD", Colors.White), alpha), FontWeights.Bold);
+                dc.DrawText(ft, new Point(x, y));
+            }
+        }
+
+        private void DrawParticles(DrawingContext dc)
+        {
+            foreach (var p in _parts)
+            {
+                double life = Math.Clamp(p.Life / p.MaxLife, 0, 1);
+                if (p.Kind == "heart")
+                {
+                    double size = p.Size * (0.7 + 0.3 * life);
+                    dc.PushTransform(new TransformGroup
+                    {
+                        Children =
+                        {
+                            new ScaleTransform(size / 100.0, size / 100.0),
+                            new TranslateTransform(p.X - size / 2, p.Y - size / 2)
+                        }
+                    });
+                    dc.DrawGeometry(ColorUtil.WithAlpha(p.Color, (byte)(220 * life)), null, HeartGeo);
+                    dc.Pop();
+                }
+                else if (p.Kind == "spark")
+                {
+                    var c = ColorUtil.WithAlpha(p.Color, (byte)(230 * life));
+                    dc.DrawEllipse(c, null, new Point(p.X, p.Y), p.Size, p.Size);
+                }
+                else
+                {
+                    var c = ColorUtil.WithAlpha(p.Color, (byte)(150 * life));
+                    dc.DrawEllipse(null, new Pen(c, 1),
+                        new Point(p.X, p.Y), p.Size, p.Size);
+                }
+            }
+        }
+
+        private void DrawMessage(DrawingContext dc, double w, double h, string text, double alpha)
+        {
+            var ft = Txt(text, 9, ColorUtil.WithAlpha(ColorUtil.Parse("#D9FFEE", Colors.White), (byte)(255 * alpha)), FontWeights.Bold);
+            double maxW = w - 24;
+            ft.MaxTextWidth = maxW;
+            double pillW = Math.Min(maxW, ft.Width + 18);
+            double pillH = 21;
+            double y = h - 44;
+            var rect = new Rect((w - pillW) / 2, y, pillW, pillH);
+            dc.DrawRoundedRectangle(
+                ColorUtil.WithAlpha(ColorUtil.Parse("#08170F", Colors.Black), (byte)(220 * alpha)),
+                new Pen(ColorUtil.WithAlpha(ColorUtil.Parse("#2E5C46", Colors.Green), (byte)(230 * alpha)), 1),
+                rect, 10, 10);
+            ft.MaxTextWidth = pillW - 12;
+            dc.DrawText(ft, new Point(rect.X + (pillW - ft.Width) / 2, y + (pillH - ft.Height) / 2));
+        }
+
+        private void DrawFooter(DrawingContext dc, double w, double h)
+        {
+            var mint = ColorUtil.Parse("#BFF6DD", Colors.White);
+            string name = _pet.Name.Length > 10 ? _pet.Name[..10] : _pet.Name;
+            string left = name.ToUpperInvariant() + " \u00B7 " + _pet.StageName.ToUpperInvariant();
+
+            var ftLeft = Txt(left, 8, ColorUtil.WithAlpha(mint, 190), FontWeights.Bold);
+            dc.DrawText(ftLeft, new Point(12, h - 15));
+
+            var ftRight = Txt("\u25CE " + _pet.Coins, 8, ColorUtil.WithAlpha(ColorUtil.Parse("#FFD166", Colors.Gold), 210), FontWeights.Bold);
+            dc.DrawText(ftRight, new Point(w - 12 - ftRight.Width, h - 15));
+        }
+
+        private FormattedText Txt(string text, double size, Brush brush, FontWeight weight, string font = "Consolas")
+        {
+            return new FormattedText(
+                text,
+                CultureInfo.InvariantCulture,
+                FlowDirection.LeftToRight,
+                new Typeface(new FontFamily(font), FontStyles.Normal, weight, FontStretches.Normal),
+                size,
+                brush,
+                VisualTreeHelper.GetDpi(this).PixelsPerDip);
+        }
+
+        private void DrawTextCentered(DrawingContext dc, string text, double size, Brush brush, double cx, double y)
+        {
+            var ft = Txt(text, size, brush, FontWeights.Bold);
+            dc.DrawText(ft, new Point(cx - ft.Width / 2, y));
+        }
+    }
+}

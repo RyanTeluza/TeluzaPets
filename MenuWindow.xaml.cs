@@ -1,0 +1,925 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using TeluzaPets.Core;
+using TeluzaPets.UI;
+using Forms = System.Windows.Forms;
+using Draw = System.Drawing;
+
+namespace TeluzaPets
+{
+    public partial class MenuWindow : Window
+    {
+        private readonly MainWindow _owner;
+        private readonly DispatcherTimer _timer;
+        private readonly Random _rnd = new();
+
+        private bool _loading;
+        private bool _built;
+        private bool _ready;
+
+        private TextBox? _nameBox;
+        private readonly List<(CheckBox Box, Func<bool> Get)> _toggles = new();
+        private readonly List<(Slider Slider, TextBlock Label, Func<double, string> Fmt, Func<double> Get)> _sliders = new();
+
+        public MenuWindow(MainWindow owner)
+        {
+            InitializeComponent();
+            _owner = owner;
+
+            // the app mark, straight from the icon renderer so header, taskbar and About always match
+            var mark = TeluzaPets.UI.AppIcon.ToImageSource(TeluzaPets.UI.AppIcon.Create());
+            BrandMark.Source = mark;
+            AboutMark.Source = mark;
+
+            BuildSettings();
+
+            _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.5) };
+            _timer.Tick += (_, __) =>
+            {
+                if (!IsVisible) return;
+                UpdateHeader();
+                if (Tabs.SelectedIndex == 2) BuildStatus();
+            };
+
+            Loaded += (_, __) =>
+            {
+                _ready = true;
+                _timer.Start();
+                RefreshAll();
+            };
+            Closed += (_, __) => _timer.Stop();
+        }
+
+        private PetState Pet => _owner.Pet;
+        private AppSettings Settings => _owner.Settings;
+
+        private static Brush B(string key) => (Brush)System.Windows.Application.Current.Resources[key];
+        private static Style S(string key) => (Style)System.Windows.Application.Current.Resources[key];
+
+        public void ShowTab(string tab)
+        {
+            foreach (var item in Tabs.Items)
+            {
+                if (item is TabItem ti && string.Equals(ti.Header as string, tab, StringComparison.OrdinalIgnoreCase))
+                {
+                    Tabs.SelectedItem = ti;
+                    break;
+                }
+            }
+        }
+
+        public void RefreshAll()
+        {
+            if (!_built) return;
+            UpdateHeader();
+            BuildShop();
+            BuildBag();
+            BuildStatus();
+            RefreshSettingsValues();
+
+            var summary = string.Join(Environment.NewLine, ModLoader.Summary.Take(6));
+            ModsText.Text = "loaded " + ModLoader.LoadedFiles + " file(s), +" + ModLoader.AddedItems +
+                            " items, +" + ModLoader.AddedSpecies + " species" + Environment.NewLine + summary;
+            AboutVersionText.Text = AboutVersion;
+        }
+
+        private void UpdateHeader()
+        {
+            CoinsText.Text = "\u25CE " + Pet.Coins;
+            SubtitleText.Text = "care center \u00B7 " + Pet.Name + " the " + Pet.StageName.ToLowerInvariant();
+        }
+
+        public void PlaceNear(MainWindow owner)
+        {
+            var dpi = VisualTreeHelper.GetDpi(owner);
+            var center = owner.PointToScreen(new Point(owner.Width / 2, owner.Height / 2));
+            var screen = Forms.Screen.FromPoint(new Draw.Point((int)center.X, (int)center.Y));
+            var area = screen.WorkingArea;
+
+            double waLeft = area.Left / dpi.DpiScaleX;
+            double waTop = area.Top / dpi.DpiScaleY;
+            double waRight = area.Right / dpi.DpiScaleX;
+            double waBottom = area.Bottom / dpi.DpiScaleY;
+
+            double left = owner.Left - Width - 10;
+            if (left < waLeft + 8) left = owner.Left + owner.Width + 10;
+            if (left + Width > waRight - 8) left = waRight - Width - 8;
+            if (left < waLeft + 8) left = waLeft + 8;
+
+            Left = left;
+            Top = Math.Clamp(owner.Top - 40, waTop + 8, Math.Max(waTop + 8, waBottom - Height - 8));
+        }
+
+        public void CaptureTo(string path)
+        {
+            try
+            {
+                var dpi = VisualTreeHelper.GetDpi(this);
+                var bmp = new RenderTargetBitmap(
+                    (int)(ActualWidth * dpi.DpiScaleX),
+                    (int)(ActualHeight * dpi.DpiScaleY),
+                    dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32);
+                bmp.Render(this);
+                var encoder = new PngBitmapEncoder();
+                encoder.Frames.Add(BitmapFrame.Create(bmp));
+                using var fs = File.Create(path);
+                encoder.Save(fs);
+            }
+            catch (Exception ex)
+            {
+                SaveManager.Log("menu screenshot failed: " + ex.Message);
+            }
+        }
+
+        // ------------------------------------------------------------------ chrome
+        private void OnHeaderDrag(object sender, MouseButtonEventArgs e)
+        {
+            if (e.LeftButton != MouseButtonState.Pressed) return;
+            try { DragMove(); } catch (InvalidOperationException) { }
+        }
+
+        private void OnCloseClick(object sender, RoutedEventArgs e) => Close();
+
+        private void OnKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Escape) Close();
+        }
+
+        private void OnOpenDataClick(object sender, RoutedEventArgs e) => _owner.OpenSaveFolder();
+
+        private void OnOpenModsClick(object sender, RoutedEventArgs e) => _owner.OpenModsFolder();
+
+        // ------------------------------------------------------------------ updates
+        private Core.ReleaseInfo? _pendingUpdate;
+        private bool _busy;
+
+        internal string AboutVersion => "Teluza Pets " + Core.Updater.CurrentText;
+
+        private async void OnCheckUpdatesClick(object sender, RoutedEventArgs e)
+        {
+            if (_busy) return;
+            _busy = true;
+            CheckUpdatesButton.IsEnabled = false;
+            InstallUpdateButton.Visibility = Visibility.Collapsed;
+            UpdateStatusText.Text = "Checking the release…";
+            try
+            {
+                var (available, message) = await _owner.CheckForUpdatesAsync();
+                UpdateStatusText.Text = message;
+                if (available)
+                {
+                    _pendingUpdate = await Core.Updater.FetchLatestAsync();
+                    InstallUpdateButton.Content = "Update to " + (_pendingUpdate?.Version ?? "the newest build");
+                    InstallUpdateButton.Visibility = Visibility.Visible;
+                }
+            }
+            catch (Exception ex)
+            {
+                UpdateStatusText.Text = "Update check failed: " + ex.Message;
+            }
+            finally
+            {
+                _busy = false;
+                CheckUpdatesButton.IsEnabled = true;
+            }
+        }
+
+        private async void OnInstallUpdateClick(object sender, RoutedEventArgs e)
+        {
+            if (_busy || _pendingUpdate == null) return;
+            _busy = true;
+            InstallUpdateButton.IsEnabled = false;
+            CheckUpdatesButton.IsEnabled = false;
+            UpdateStatusText.Text = "Downloading " + _pendingUpdate.Version + "… this can take a moment.";
+
+            var (ok, message) = await _owner.InstallUpdateAsync(_pendingUpdate);
+            UpdateStatusText.Text = message;
+
+            if (ok)
+            {
+                await System.Threading.Tasks.Task.Delay(1200);
+                _owner.QuitApp();
+                return;
+            }
+
+            _busy = false;
+            InstallUpdateButton.IsEnabled = true;
+            CheckUpdatesButton.IsEnabled = true;
+        }
+
+        private void OnTabChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!_ready) return;
+            RefreshAll();
+        }
+
+        // ------------------------------------------------------------------ shop
+        private void BuildShop()
+        {
+            ShopPanel.Children.Clear();
+            AddSection(ShopPanel, "FOOD", "Fill the tummy. Treats are joy in snack form.");
+
+            foreach (var item in GameData.Items.Where(i => i.Kind == ItemKind.Food))
+                ShopPanel.Children.Add(ShopCard(item));
+
+            AddSection(ShopPanel, "TOYS", "Buy once, play forever. Better toys mean better playtime.");
+            foreach (var item in GameData.Items.Where(i => i.Kind == ItemKind.Toy))
+                ShopPanel.Children.Add(ShopCard(item));
+
+            AddSection(ShopPanel, "CARE", "Bubbles, pick-me-ups and medicine.");
+            foreach (var item in GameData.Items.Where(i => i.Kind == ItemKind.Care))
+                ShopPanel.Children.Add(ShopCard(item));
+        }
+
+        private Border ShopCard(ItemDef item)
+        {
+            bool owned = item.Kind == ItemKind.Toy && Pet.Inventory.ContainsKey(item.Id);
+            bool affordable = Pet.Coins >= item.Price;
+            string button = owned ? "OWNED" : "BUY";
+
+            return ItemCard(item,
+                "\u25CE " + item.Price,
+                owned ? "in your bag" : null,
+                button,
+                !owned,
+                affordable ? B("WarnBrush") : B("BadBrush"),
+                () =>
+                {
+                    string msg = _owner.BuyItem(item);
+                    _owner.ShowToast(msg);
+                    RefreshAll();
+                });
+        }
+
+        // ------------------------------------------------------------------ bag
+        private void BuildBag()
+        {
+            BagPanel.Children.Clear();
+            AddSection(BagPanel, "YOUR BAG", "Everything you are carrying right now.");
+
+            var entries = Pet.Inventory
+                .Where(kv => kv.Value > 0)
+                .Select(kv => (Item: GameData.FindItem(kv.Key), Count: kv.Value))
+                .Where(x => x.Item != null)
+                .OrderBy(x => x.Item!.Kind)
+                .ThenBy(x => x.Item!.Price)
+                .ToList();
+
+            if (entries.Count == 0)
+            {
+                BagPanel.Children.Add(new TextBlock
+                {
+                    Text = "The bag is empty. Visit the shop for snacks, toys and soap.",
+                    FontSize = 11.5,
+                    Foreground = B("MutedBrush"),
+                    TextWrapping = TextWrapping.Wrap,
+                    Margin = new Thickness(2, 0, 0, 10)
+                });
+                var shopButton = MakeButton("Open shop", () => ShowTab("Shop"), accent: true);
+                shopButton.HorizontalAlignment = HorizontalAlignment.Left;
+                BagPanel.Children.Add(shopButton);
+                return;
+            }
+
+            foreach (var (item, count) in entries)
+            {
+                var def = item!;
+                BagPanel.Children.Add(ItemCard(def,
+                    "\u00D7" + count,
+                    def.Kind == ItemKind.Toy ? "reusable" : null,
+                    def.Kind == ItemKind.Toy ? "PLAY" : "USE",
+                    true,
+                    B("MutedBrush"),
+                    () =>
+                    {
+                        string msg = _owner.UseItem(def.Id);
+                        _owner.ShowToast(msg);
+                        RefreshAll();
+                    }));
+            }
+        }
+
+        // ------------------------------------------------------------------ status
+        private void BuildStatus()
+        {
+            StatusPanel.Children.Clear();
+            var pet = _owner.Pet;
+            var species = GameData.SpeciesOf(pet.Species);
+
+            var overview = new Border
+            {
+                Background = B("PanelBrush"),
+                BorderBrush = B("StrokeBrush"),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(14),
+                Padding = new Thickness(14),
+                Margin = new Thickness(0, 0, 0, 6)
+            };
+
+            var grid = new Grid();
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var left = new StackPanel();
+            left.Children.Add(new TextBlock
+            {
+                Text = pet.Name,
+                FontSize = 19,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = B("TextBrush")
+            });
+            left.Children.Add(new TextBlock
+            {
+                Text = species.Name + " \u00B7 " + species.Desc,
+                FontSize = 10.5,
+                Foreground = B("MutedBrush"),
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 2, 10, 0)
+            });
+            var chips = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
+            chips.Children.Add(Chip(pet.StageName, ColorUtil.Parse("#7FE7B7")));
+            chips.Children.Add(Chip(GameData.FormatAge(pet.AgeSeconds), ColorUtil.Parse("#7FD7FF")));
+            chips.Children.Add(Chip(pet.MoodLabel, ColorUtil.Parse(pet.Sick ? "#FF8A8A" : "#FFAFC6")));
+            left.Children.Add(chips);
+            Grid.SetColumn(left, 0);
+            grid.Children.Add(left);
+
+            var right = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
+            right.Children.Add(new TextBlock
+            {
+                Text = ((int)pet.CareScore).ToString(),
+                FontFamily = new FontFamily("Consolas"),
+                FontSize = 26,
+                FontWeight = FontWeights.Bold,
+                Foreground = B("AccentBrush"),
+                HorizontalAlignment = HorizontalAlignment.Center
+            });
+            right.Children.Add(new TextBlock
+            {
+                Text = "CARE",
+                FontFamily = new FontFamily("Consolas"),
+                FontSize = 8.5,
+                Foreground = B("MutedBrush"),
+                HorizontalAlignment = HorizontalAlignment.Center
+            });
+            Grid.SetColumn(right, 1);
+            grid.Children.Add(right);
+
+            overview.Child = grid;
+            StatusPanel.Children.Add(overview);
+
+            AddSection(StatusPanel, "VITALS", "Keep every bar out of the red.");
+            AddStatRow("FULLNESS", pet.Fullness, "#FFB86B");
+            AddStatRow("JOY", pet.Joy, "#FF8FB1");
+            AddStatRow("ENERGY", pet.Energy, "#7FD7FF");
+            AddStatRow("HYGIENE", pet.Hygiene, "#B3A6FF");
+            AddStatRow("HEALTH", pet.Health, "#7FE7B7");
+
+            AddSection(StatusPanel, "LIFETIME", "A little record of your time together.");
+            var counters = new WrapPanel();
+            counters.Children.Add(Chip("Meals " + pet.Meals, ColorUtil.Parse("#FFB86B")));
+            counters.Children.Add(Chip("Plays " + pet.Plays, ColorUtil.Parse("#7FD7FF")));
+            counters.Children.Add(Chip("Baths " + pet.Cleans, ColorUtil.Parse("#B3A6FF")));
+            counters.Children.Add(Chip("Pets " + pet.Pettings, ColorUtil.Parse("#FFAFC6")));
+            counters.Children.Add(Chip("Mistakes " + pet.CareMistakes, ColorUtil.Parse("#FF8A8A")));
+            StatusPanel.Children.Add(counters);
+
+            int unlocked = pet.Achieved.Count;
+            AddSection(StatusPanel, "ACHIEVEMENTS " + unlocked + "/" + GameData.Achievements.Count,
+                "Little milestones along the way.");
+
+            foreach (var achievement in GameData.Achievements)
+            {
+                bool got = pet.Achieved.Contains(achievement.Id);
+                var row = new Border
+                {
+                    Background = got ? ColorUtil.WithAlpha(ColorUtil.Parse("#7FE7B7"), 20) : B("PanelBrush"),
+                    BorderBrush = got ? ColorUtil.WithAlpha(ColorUtil.Parse("#7FE7B7"), 70) : B("StrokeBrush"),
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(10),
+                    Padding = new Thickness(10, 8, 10, 8),
+                    Margin = new Thickness(0, 0, 0, 6)
+                };
+                var g = new Grid();
+                g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+                var icon = new TextBlock
+                {
+                    Text = got ? "\u2713" : achievement.Icon,
+                    FontSize = 13,
+                    Width = 22,
+                    Foreground = got ? B("AccentBrush") : B("MutedBrush"),
+                    VerticalAlignment = VerticalAlignment.Top,
+                    Margin = new Thickness(0, 1, 0, 0)
+                };
+                Grid.SetColumn(icon, 0);
+                g.Children.Add(icon);
+
+                var text = new StackPanel();
+                text.Children.Add(new TextBlock
+                {
+                    Text = achievement.Name,
+                    FontSize = 11.5,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = got ? B("TextBrush") : B("MutedBrush")
+                });
+                text.Children.Add(new TextBlock
+                {
+                    Text = achievement.Desc,
+                    FontSize = 10,
+                    Foreground = B("MutedBrush"),
+                    TextWrapping = TextWrapping.Wrap
+                });
+                Grid.SetColumn(text, 1);
+                g.Children.Add(text);
+
+                row.Child = g;
+                StatusPanel.Children.Add(row);
+            }
+        }
+
+        private void AddStatRow(string label, double value, string colorHex)
+        {
+            var color = ColorUtil.Parse(colorHex);
+            if (value < 20) color = ColorUtil.Parse("#FF6B6B");
+            var grid = new Grid { Margin = new Thickness(0, 0, 0, 7) };
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(80) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(38) });
+
+            var name = new TextBlock
+            {
+                Text = label,
+                FontFamily = new FontFamily("Consolas"),
+                FontSize = 9,
+                Foreground = B("MutedBrush"),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            Grid.SetColumn(name, 0);
+            grid.Children.Add(name);
+
+            var bar = StatBar(value, color);
+            bar.Margin = new Thickness(0, 0, 10, 0);
+            Grid.SetColumn(bar, 1);
+            grid.Children.Add(bar);
+
+            var val = new TextBlock
+            {
+                Text = ((int)value).ToString(),
+                FontFamily = new FontFamily("Consolas"),
+                FontSize = 10,
+                FontWeight = FontWeights.Bold,
+                Foreground = new SolidColorBrush(color),
+                HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            Grid.SetColumn(val, 2);
+            grid.Children.Add(val);
+
+            StatusPanel.Children.Add(grid);
+        }
+
+        private static FrameworkElement StatBar(double value, Color color)
+        {
+            value = Math.Clamp(value, 0, 100);
+            var grid = new Grid { Height = 8, VerticalAlignment = VerticalAlignment.Center };
+            grid.ColumnDefinitions.Add(new ColumnDefinition
+            {
+                Width = new GridLength(Math.Max(0.0001, value), GridUnitType.Star)
+            });
+            grid.ColumnDefinitions.Add(new ColumnDefinition
+            {
+                Width = new GridLength(Math.Max(0.0001, 100 - value), GridUnitType.Star)
+            });
+
+            var track = new Border
+            {
+                Background = B("Panel2Brush"),
+                CornerRadius = new CornerRadius(4)
+            };
+            Grid.SetColumnSpan(track, 2);
+            grid.Children.Add(track);
+
+            var fill = new Border
+            {
+                Background = new SolidColorBrush(color),
+                CornerRadius = new CornerRadius(4)
+            };
+            Grid.SetColumn(fill, 0);
+            grid.Children.Add(fill);
+            return grid;
+        }
+
+        private static Border Chip(string text, Color color)
+        {
+            return new Border
+            {
+                Background = ColorUtil.WithAlpha(color, 28),
+                BorderBrush = ColorUtil.WithAlpha(color, 80),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(8),
+                Padding = new Thickness(9, 4, 9, 4),
+                Margin = new Thickness(0, 0, 6, 6),
+                Child = new TextBlock
+                {
+                    Text = text,
+                    FontSize = 10,
+                    Foreground = new SolidColorBrush(color)
+                }
+            };
+        }
+
+        // ------------------------------------------------------------------ settings
+        private void BuildSettings()
+        {
+            _loading = true;
+            _toggles.Clear();
+            _sliders.Clear();
+            SettingsPanel.Children.Clear();
+
+            AddSection(SettingsPanel, "IDENTITY", "Give your buddy a name.");
+
+            _nameBox = new TextBox
+            {
+                Text = Pet.Name,
+                MaxLength = 14,
+                Margin = new Thickness(0, 0, 0, 8)
+            };
+            SettingsPanel.Children.Add(_nameBox);
+
+            var rename = MakeButton("Rename", () => _owner.RenamePet(_nameBox.Text), accent: true);
+            rename.HorizontalAlignment = HorizontalAlignment.Left;
+            SettingsPanel.Children.Add(rename);
+
+            SettingsPanel.Children.Add(new TextBlock
+            {
+                Text = "Start over as another species",
+                FontSize = 11,
+                Foreground = B("MutedBrush"),
+                Margin = new Thickness(2, 8, 0, 6)
+            });
+
+            var speciesWrap = new WrapPanel();
+            foreach (var species in GameData.Species.Values.OrderBy(s => s.Name))
+            {
+                var sp = species;
+                var button = new Button
+                {
+                    Style = S("GhostButton"),
+                    Content = "\u25CF " + sp.Name,
+                    Foreground = ColorUtil.Brush(sp.Body),
+                    Margin = new Thickness(0, 0, 6, 6)
+                };
+                button.Click += (_, __) =>
+                {
+                    var answer = MessageBox.Show(this,
+                        "Start over as " + sp.Name + "?\n\n" + _owner.Pet.Name + " will be replaced with a fresh egg.",
+                        "New pet", MessageBoxButton.YesNo, MessageBoxImage.Question);
+                    if (answer != MessageBoxResult.Yes) return;
+                    _owner.NewPet(_nameBox.Text, sp.Id);
+                    if (_nameBox != null) _nameBox.Text = _owner.Pet.Name;
+                    RefreshAll();
+                };
+                speciesWrap.Children.Add(button);
+            }
+            SettingsPanel.Children.Add(speciesWrap);
+
+            AddSection(SettingsPanel, "WINDOW", "How the device sits on your desktop.");
+
+            AddToggle("Always on top", "Keep the pet above other windows.",
+                () => Settings.AlwaysOnTop,
+                v => { Settings.AlwaysOnTop = v; _owner.ApplyWindowSettings(); _owner.RefreshTray(); _owner.SaveNow(); });
+
+            AddToggle("Click-through", "Let clicks pass through the pet. Ctrl+Alt+T to undo.",
+                () => Settings.ClickThrough,
+                v => _owner.SetClickThrough(v));
+
+            AddToggle("Tray icon", "Keep a shortcut in the system tray.",
+                () => Settings.TrayIcon,
+                v => { Settings.TrayIcon = v; _owner.ApplyWindowSettings(); _owner.RefreshTray(); _owner.SaveNow(); });
+
+            AddSlider("Opacity", 0.55, 1.0, () => Settings.Opacity, v => $"{(int)(v * 100)}%",
+                v => { Settings.Opacity = v; _owner.ApplyWindowSettings(); _owner.SaveNow(); });
+
+            AddSlider("Pet size", 0.7, 1.3, () => Settings.PetScale, v => $"{(int)(v * 100)}%",
+                v => { Settings.PetScale = v; _owner.ApplyWindowSettings(); _owner.SaveNow(); });
+
+            var windowButtons = new WrapPanel { Margin = new Thickness(0, 4, 0, 0) };
+            windowButtons.Children.Add(MakeButton("Reset position", () => _owner.ResetPosition()));
+            windowButtons.Children.Add(MakeButton("Hide to tray", () => { _owner.HideToTray(); Close(); }));
+            SettingsPanel.Children.Add(windowButtons);
+
+            AddSection(SettingsPanel, "LIFE", "Tune the little details.");
+
+            AddToggle("Sound", "Tiny synthesized beeps and chirps.",
+                () => Settings.Sound,
+                v => { Settings.Sound = v; _owner.SaveNow(); });
+
+            AddToggle("Notifications", "Balloon tips when something needs attention.",
+                () => Settings.Notifications,
+                v => { Settings.Notifications = v; _owner.SaveNow(); });
+
+            AddToggle("Day / night cycle", "The screen dims and shows stars at night.",
+                () => Settings.DayNight,
+                v => { Settings.DayNight = v; _owner.ApplyWindowSettings(); _owner.SaveNow(); });
+
+            AddToggle("Sparkles and hearts", "Little particles when your buddy is happy.",
+                () => Settings.Particles,
+                v => { Settings.Particles = v; _owner.ApplyWindowSettings(); _owner.SaveNow(); });
+
+            AddToggle("Show stat bars", "The five mini bars along the top of the screen.",
+                () => Settings.ShowBars,
+                v => { Settings.ShowBars = v; _owner.ApplyWindowSettings(); _owner.SaveNow(); });
+
+            AddSection(SettingsPanel, "SYSTEM", "Starts, saves and the nuclear option.");
+
+            AddToggle("Check for updates", "Look for a newer version when the game starts.",
+                () => Settings.CheckUpdates,
+                v => { Settings.CheckUpdates = v; _owner.SaveNow(); });
+
+            AddToggle("Start with Windows", "Launch Teluza Pets when you sign in.",
+                () => Settings.AutoStart,
+                v =>
+                {
+                    Settings.AutoStart = v;
+                    try { SetAutoStart(v); }
+                    catch (Exception ex) { SaveManager.Log("autostart failed: " + ex.Message); }
+                    _owner.SaveNow();
+                });
+
+            var systemButtons = new WrapPanel { Margin = new Thickness(0, 4, 0, 0) };
+            systemButtons.Children.Add(MakeButton("Save now", () => _owner.SaveNow()));
+            systemButtons.Children.Add(MakeButton("Open data folder", () => _owner.OpenSaveFolder()));
+            SettingsPanel.Children.Add(systemButtons);
+
+            var reset = MakeButton("Reset progress", () =>
+            {
+                var answer = MessageBox.Show(this,
+                    "Reset " + _owner.Pet.Name + " back to a fresh egg?\n\nThis cannot be undone.",
+                    "Reset progress", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+                if (answer == MessageBoxResult.Yes)
+                {
+                    _owner.ResetProgress();
+                    RefreshAll();
+                }
+            }, danger: true);
+            reset.Margin = new Thickness(0, 8, 0, 0);
+            SettingsPanel.Children.Add(reset);
+
+            _built = true;
+            _loading = false;
+        }
+
+        private void AddToggle(string label, string desc, Func<bool> get, Action<bool> onChange)
+        {
+            var box = new CheckBox
+            {
+                Margin = new Thickness(0, 0, 0, 10),
+                IsChecked = get(),
+                Content = LabelStack(label, desc)
+            };
+            box.Checked += (_, __) => { if (!_loading) onChange(true); };
+            box.Unchecked += (_, __) => { if (!_loading) onChange(false); };
+            _toggles.Add((box, get));
+            SettingsPanel.Children.Add(box);
+        }
+
+        private void AddSlider(string label, double min, double max, Func<double> get,
+            Func<double, string> fmt, Action<double> onChange)
+        {
+            var header = new Grid { Margin = new Thickness(0, 2, 0, 2) };
+            header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            header.Children.Add(new TextBlock
+            {
+                Text = label,
+                FontSize = 12,
+                Foreground = B("TextBrush"),
+                VerticalAlignment = VerticalAlignment.Center
+            });
+
+            var valueText = new TextBlock
+            {
+                Text = fmt(get()),
+                FontFamily = new FontFamily("Consolas"),
+                FontSize = 10,
+                Foreground = B("AccentBrush"),
+                HorizontalAlignment = HorizontalAlignment.Right
+            };
+            Grid.SetColumn(valueText, 1);
+            header.Children.Add(valueText);
+            SettingsPanel.Children.Add(header);
+
+            var slider = new Slider
+            {
+                Minimum = min,
+                Maximum = max,
+                Value = Math.Clamp(get(), min, max),
+                Margin = new Thickness(0, 0, 0, 12)
+            };
+            slider.ValueChanged += (_, e) =>
+            {
+                valueText.Text = fmt(e.NewValue);
+                if (!_loading) onChange(e.NewValue);
+            };
+            _sliders.Add((slider, valueText, fmt, get));
+            SettingsPanel.Children.Add(slider);
+        }
+
+        private void RefreshSettingsValues()
+        {
+            _loading = true;
+            if (_nameBox != null && !_nameBox.IsKeyboardFocusWithin) _nameBox.Text = Pet.Name;
+            foreach (var (box, get) in _toggles) box.IsChecked = get();
+            foreach (var (slider, label, fmt, get) in _sliders)
+            {
+                slider.Value = Math.Clamp(get(), slider.Minimum, slider.Maximum);
+                label.Text = fmt(slider.Value);
+            }
+            _loading = false;
+        }
+
+        private static StackPanel LabelStack(string label, string desc)
+        {
+            var stack = new StackPanel();
+            stack.Children.Add(new TextBlock
+            {
+                Text = label,
+                FontSize = 12,
+                Foreground = B("TextBrush")
+            });
+            stack.Children.Add(new TextBlock
+            {
+                Text = desc,
+                FontSize = 10,
+                Foreground = B("MutedBrush"),
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 1, 0, 0)
+            });
+            return stack;
+        }
+
+        private Button MakeButton(string text, Action onClick, bool accent = false, bool danger = false)
+        {
+            var button = new Button
+            {
+                Style = S(accent ? "MenuButton" : danger ? "DangerButton" : "GhostButton"),
+                Content = text,
+                Margin = new Thickness(0, 0, 8, 8)
+            };
+            button.Click += (_, __) => onClick();
+            return button;
+        }
+
+        private static void SetAutoStart(bool on)
+        {
+            using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(
+                @"Software\Microsoft\Windows\CurrentVersion\Run", true);
+            if (key == null) return;
+            if (on)
+            {
+                key.SetValue("TeluzaPets", "\"" + Environment.ProcessPath + "\"");
+            }
+            else
+            {
+                key.DeleteValue("TeluzaPets", false);
+            }
+        }
+
+        // ------------------------------------------------------------------ shared
+        private void AddSection(StackPanel panel, string title, string subtitle)
+        {
+            panel.Children.Add(new TextBlock
+            {
+                Text = title,
+                Style = S("SectionLabel")
+            });
+            if (!string.IsNullOrWhiteSpace(subtitle))
+            {
+                panel.Children.Add(new TextBlock
+                {
+                    Text = subtitle,
+                    FontSize = 10.5,
+                    Foreground = B("MutedBrush"),
+                    TextWrapping = TextWrapping.Wrap,
+                    Margin = new Thickness(2, 0, 0, 8)
+                });
+            }
+        }
+
+        private Border ItemCard(ItemDef item, string rightTop, string? rightBottom, string buttonText,
+            bool buttonEnabled, Brush rightBrush, Action onButton)
+        {
+            var iconColor = ColorUtil.Parse(item.Color);
+            var card = new Border
+            {
+                Background = B("PanelBrush"),
+                BorderBrush = B("StrokeBrush"),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(12),
+                Padding = new Thickness(10),
+                Margin = new Thickness(0, 0, 0, 8)
+            };
+
+            var grid = new Grid();
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var iconBorder = new Border
+            {
+                Width = 42,
+                Height = 42,
+                CornerRadius = new CornerRadius(11),
+                Background = ColorUtil.WithAlpha(iconColor, 34),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            iconBorder.Child = new TextBlock
+            {
+                Text = item.Icon,
+                FontSize = 18,
+                Foreground = new SolidColorBrush(iconColor),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            Grid.SetColumn(iconBorder, 0);
+            grid.Children.Add(iconBorder);
+
+            var texts = new StackPanel
+            {
+                Margin = new Thickness(10, 0, 10, 0),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            texts.Children.Add(new TextBlock
+            {
+                Text = item.Name,
+                FontSize = 12.5,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = B("TextBrush")
+            });
+            texts.Children.Add(new TextBlock
+            {
+                Text = item.Desc,
+                FontSize = 10,
+                Foreground = B("MutedBrush"),
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 1, 0, 0)
+            });
+            Grid.SetColumn(texts, 1);
+            grid.Children.Add(texts);
+
+            var right = new StackPanel
+            {
+                VerticalAlignment = VerticalAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                MinWidth = 56
+            };
+            right.Children.Add(new TextBlock
+            {
+                Text = rightTop,
+                FontFamily = new FontFamily("Consolas"),
+                FontSize = 11,
+                FontWeight = FontWeights.Bold,
+                Foreground = rightBrush,
+                HorizontalAlignment = HorizontalAlignment.Right
+            });
+            if (!string.IsNullOrWhiteSpace(rightBottom))
+            {
+                right.Children.Add(new TextBlock
+                {
+                    Text = rightBottom,
+                    FontSize = 8.5,
+                    Foreground = B("MutedBrush"),
+                    HorizontalAlignment = HorizontalAlignment.Right
+                });
+            }
+
+            var button = new Button
+            {
+                Style = S("MenuButton"),
+                Content = buttonText,
+                IsEnabled = buttonEnabled,
+                Margin = new Thickness(0, 5, 0, 0),
+                HorizontalAlignment = HorizontalAlignment.Right,
+                Padding = new Thickness(12, 6, 12, 6)
+            };
+            button.Click += (_, __) => onButton();
+            right.Children.Add(button);
+            Grid.SetColumn(right, 2);
+            grid.Children.Add(right);
+
+            card.Child = grid;
+            return card;
+        }
+    }
+}

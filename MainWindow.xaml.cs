@@ -1,0 +1,1416 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Effects;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using TeluzaPets.Core;
+using TeluzaPets.UI;
+using Forms = System.Windows.Forms;
+using Draw = System.Drawing;
+
+namespace TeluzaPets
+{
+    public partial class MainWindow : Window
+    {
+        private SaveFile _save = new();
+        private readonly DispatcherTimer _timer;
+
+        private Draw.Icon _appIcon = AppIcon.Create();
+        private Forms.NotifyIcon? _tray;
+        private MenuWindow? _menu;
+
+        private DateTime _lastFrame = DateTime.Now;
+        private DateTime _lastHud = DateTime.MinValue;
+        private DateTime _lastSave = DateTime.Now;
+        private DateTime _lastWarn = DateTime.MinValue;
+        private DateTime _lastAchieve = DateTime.MinValue;
+        private DateTime _lastPet = DateTime.MinValue;
+        private DateTime _lastPlayCoin = DateTime.MinValue;
+        private string _lastStage = "egg";
+        private bool _pickerOpen;
+        private bool _exiting;
+
+        private Point _dragScreenStart;
+        private Point _dragWindowStart;
+        private bool _dragging;
+        private bool _dragMoved;
+        private DateTime _dragStarted = DateTime.Now;
+
+        private bool _powered = true;
+
+        private bool _demo;
+        private bool _selfTest;
+        private bool _suppressSave;
+        private string? _shotPath;
+        private bool _shotMenu;
+        private bool _shotTabs;
+        private bool _shotPicker;
+        private bool _night;
+        private bool _shotOff;
+        private readonly Random _rnd = new();
+
+        public SaveFile Save => _save;
+        public PetState Pet => _save.Pet;
+        public AppSettings Settings => _save.Settings;
+        private bool SoundOn => _save.Settings.Sound;
+
+        public MainWindow()
+        {
+            InitializeComponent();
+            ParseArgs();
+
+            if (_demo || _selfTest)
+            {
+                _save = BuildDemoSave();
+            }
+            else
+            {
+                _save = SaveManager.Load(out bool isNew);
+                _save.Settings.Normalize();
+                _save.Settings.ClickThrough = false;
+                if (isNew)
+                {
+                    SeedStarter(_save.Pet);
+                    _save.Pet.Name = "Mochi";
+                    _save.Pet.Species = "mochi";
+                    SaveManager.Save(_save);
+                }
+            }
+
+            double offlineMinutes = 0;
+            if (!_demo && !_selfTest)
+            {
+                if (_save.Pet.LastTickUnix > 0)
+                {
+                    offlineMinutes = Math.Max(0, (DateTime.UtcNow -
+                        DateTimeOffset.FromUnixTimeSeconds(_save.Pet.LastTickUnix).UtcDateTime).TotalMinutes);
+                }
+                _save.Pet.Tick(DateTime.UtcNow);
+            }
+
+            PetCanvas.Bind(Pet, Settings);
+            PetCanvas.ForceNight = _night;
+            _lastStage = Pet.StageId;
+
+            Icon = AppIcon.ToImageSource(_appIcon);
+            ApplyWindowSettings();
+            if (!_save.Powered && Pet.Asleep) Pet.ToggleSleep(DateTime.UtcNow);
+            Powered = _save.Powered;
+            BuildTray();
+            BuildContextMenu();
+            PositionWindow();
+            UpdateHud();
+
+            _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
+            _timer.Tick += OnFrame;
+            _timer.Start();
+
+            Loaded += (_, __) =>
+            {
+                ClampToScreen();
+                ApplyClickThrough(Settings.ClickThrough);
+                if (_demo)
+                {
+                    PetCanvas.ShowMessage("Hi! I'm " + Pet.Name + " \u2665", 6);
+                }
+                else if (offlineMinutes >= 10)
+                {
+                    PetCanvas.ShowMessage("You were away " + GameData.FormatAge(offlineMinutes * 60) + " \u2014 I missed you!", 6);
+                }
+                else if (Pet.IsEgg)
+                {
+                    PetCanvas.ShowMessage("Tap the egg to say hi!", 5);
+                }
+
+                if (!_powered)
+                {
+                    // asleep on the standby screen: a quiet Zzz over the dark glass
+                    PetCanvas.ShowMessage("z z Z", 7);
+                }
+                if (_shotPath != null) RunScreenshot();
+                else if (_selfTest) RunSelfTest();
+                else if (!_demo) _ = CheckForUpdatesQuietlyAsync();
+            };
+        }
+
+        private void ParseArgs()
+        {
+            var args = Environment.GetCommandLineArgs();
+            for (int i = 1; i < args.Length; i++)
+            {
+                if (args[i] == "--demo") _demo = true;
+                else if (args[i] == "--shot" && i + 1 < args.Length)
+                {
+                    _shotPath = args[++i];
+                }
+                else if (args[i] == "--icon" && i + 1 < args.Length)
+                {
+                    // render the app icon to PNGs (the About tab preview and the exe icon)
+                    string outDir = args[++i];
+                    foreach (var size in new[] { 16, 32, 64, 128, 256 })
+                        TeluzaPets.UI.AppIcon.SavePng(size, System.IO.Path.Combine(outDir, "icon-" + size + ".png"));
+                    Icon = TeluzaPets.UI.AppIcon.ToImageSource(_appIcon);
+                    TeluzaPets.UI.AppIcon.SaveIco(System.IO.Path.Combine(outDir, "TeluzaPets.ico"));
+                    System.Windows.Application.Current.Shutdown();
+                    return;
+                }
+                else if (args[i] == "--shot-menu") _shotMenu = true;
+                else if (args[i] == "--shot-tabs") { _shotMenu = true; _shotTabs = true; }
+                else if (args[i] == "--shot-picker") _shotPicker = true;
+                else if (args[i] == "--night") _night = true;
+            else if (args[i] == "--shot-off") _shotOff = true;
+                else if (args[i] == "--selftest") _selfTest = true;
+            }
+        }
+
+        private static SaveFile BuildDemoSave()
+        {
+            var f = new SaveFile();
+            f.Pet = new PetState
+            {
+                Name = "Mochi",
+                Species = "neko",
+                AgeSeconds = 4200,
+                LastTickUnix = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+                Fullness = 74,
+                Joy = 88,
+                Energy = 61,
+                Hygiene = 46,
+                Health = 94,
+                Coins = 128,
+                Pettings = 12,
+                Meals = 4,
+                Plays = 2,
+                Cleans = 1
+            };
+            f.Pet.Achieved.Add("first_meal");
+            f.Pet.Achieved.Add("rich");
+            f.Pet.Inventory["berry"] = 3;
+            f.Pet.Inventory["sushi"] = 1;
+            f.Pet.Inventory["cake"] = 2;
+            f.Pet.Inventory["ball"] = 1;
+            f.Pet.Inventory["soap"] = 2;
+            f.Pet.Inventory["meds"] = 1;
+            return f;
+        }
+
+        private static void SeedStarter(PetState pet)
+        {
+            pet.Coins = 30;
+            pet.Inventory.Clear();
+            pet.Inventory["berry"] = 3;
+            pet.Inventory["kibble"] = 2;
+            pet.Inventory["soap"] = 1;
+        }
+
+        // ------------------------------------------------------------------ frame
+        private void OnFrame(object? sender, EventArgs e)
+        {
+            var now = DateTime.Now;
+            double dt = (now - _lastFrame).TotalSeconds;
+            _lastFrame = now;
+
+            if (!_demo) Pet.Tick(DateTime.UtcNow);
+            PetCanvas.Advance(dt);
+            Shell.Advance(dt);
+
+            string stage = Pet.StageId;
+            if (stage != _lastStage)
+            {
+                string old = _lastStage;
+                _lastStage = stage;
+                OnStageChanged(old, stage);
+            }
+
+            if ((now - _lastHud).TotalMilliseconds > 400)
+            {
+                UpdateHud();
+                _lastHud = now;
+            }
+
+            if ((now - _lastAchieve).TotalSeconds > 2)
+            {
+                _lastAchieve = now;
+                CheckAchievements();
+            }
+
+            if (!_demo && !_suppressSave && (now - _lastSave).TotalSeconds > 20)
+            {
+                SaveNow();
+            }
+
+            if ((now - _lastWarn).TotalSeconds > 30)
+            {
+                _lastWarn = now;
+                WarnIfNeeded();
+            }
+        }
+
+        private void OnStageChanged(string oldStage, string newStage)
+        {
+            if (oldStage == "egg")
+            {
+                Sound.Play("hatch", SoundOn);
+                PetCanvas.Sparkle(GameData.SpeciesOf(Pet.Species).Accent, 14);
+                string msg = "It hatched! Hi, I'm " + Pet.Name + " \u2665";
+                PetCanvas.ShowMessage(msg, 5);
+                Announce("It hatched!", msg);
+            }
+            else
+            {
+                Sound.Play("evolve", SoundOn);
+                PetCanvas.Sparkle("#FFD166", 16);
+                string msg = Pet.Name + " grew into a " + Pet.StageName.ToLowerInvariant() + "!";
+                PetCanvas.ShowMessage(msg, 5);
+                Announce("Someone is growing up", msg);
+            }
+            SaveNow();
+        }
+
+        private void UpdateHud()
+        {
+            var led = !_powered ? (Color)ColorConverter.ConvertFromString("#50626C")
+                : Pet.Sick || Pet.Health < 30
+                ? (Color)ColorConverter.ConvertFromString("#FF8A8A")
+                : Pet.Asleep ? (Color)ColorConverter.ConvertFromString("#9FC8FF")
+                : Pet.Mood == "happy" ? (Color)ColorConverter.ConvertFromString("#8CFFC9")
+                : (Color)ColorConverter.ConvertFromString("#FFD166");
+
+            Led.Fill = new SolidColorBrush(led);
+            Led.Opacity = _powered ? 1 : 0.35;
+            if (Led.Effect is DropShadowEffect glow) glow.Color = led;
+
+            if (_tray != null)
+            {
+                string text = Pet.Name + " \u00B7 " + Pet.StageName + " \u00B7 " + Pet.MoodLabel;
+                _tray.Text = text.Length > 62 ? text[..62] : text;
+            }
+        }
+
+        private void WarnIfNeeded()
+        {
+            if (!Settings.Notifications || _tray == null) return;
+
+            if (Pet.Sick)
+            {
+                Announce("Feeling poorly", Pet.Name + " is sick. Medicine would help.");
+            }
+            else if (Pet.Fullness < 18)
+            {
+                Announce("Hungry!", Pet.Name + " is very hungry. Time for a snack?");
+            }
+            else if (Pet.Hygiene < 15)
+            {
+                Announce("A little grubby", Pet.Name + " could use a bath.");
+            }
+        }
+
+        private void Announce(string title, string text)
+        {
+            if (!Settings.Notifications || _tray == null) return;
+            try { _tray.ShowBalloonTip(4500, title, text, Forms.ToolTipIcon.Info); }
+            catch { }
+        }
+
+        /// <summary>Looks for a newer build a little after launch and says hello if there is one.</summary>
+        internal async System.Threading.Tasks.Task CheckForUpdatesQuietlyAsync()
+        {
+            if (!Settings.CheckUpdates) return;
+            try
+            {
+                await System.Threading.Tasks.Task.Delay(TimeSpan.FromSeconds(12));
+                var latest = await Core.Updater.FetchLatestAsync();
+                if (latest != null && Core.Updater.IsNewer(latest))
+                    Announce("Teluza Pets " + latest.Version + " is out",
+                        "Open the care center, About tab to update.");
+            }
+            catch
+            {
+                // offline is not an error worth mentioning
+            }
+        }
+
+        /// <summary>Manual check from the About tab. Returns a one-line status for the panel.</summary>
+        public async System.Threading.Tasks.Task<(bool UpdateAvailable, string Message)> CheckForUpdatesAsync()
+        {
+            try
+            {
+                var latest = await Core.Updater.FetchLatestAsync();
+                if (latest == null) return (false, "Could not read the update file.");
+                if (!Core.Updater.IsNewer(latest))
+                    return (false, "You are up to date — " + Core.Updater.CurrentText);
+                var yours = string.IsNullOrWhiteSpace(latest.Notes) ? "" : Environment.NewLine + latest.Notes.Trim();
+                return (true, "Version " + latest.Version + " is out (you have " + Core.Updater.CurrentText + ")." + yours);
+            }
+            catch (Exception ex)
+            {
+                Core.SaveManager.Log("update check failed: " + ex.Message);
+                return (false, "Could not reach the update server. Check your connection.");
+            }
+        }
+
+        /// <summary>Downloads the new build, then restarts into it.</summary>
+        public async System.Threading.Tasks.Task<(bool Ok, string Message)> InstallUpdateAsync(Core.ReleaseInfo latest)
+        {
+            try
+            {
+                await Core.Updater.DownloadAndScheduleAsync(latest);
+                return (true, "Downloaded " + latest.Version + ". Restarting…");
+            }
+            catch (Exception ex)
+            {
+                Core.SaveManager.Log("update failed: " + ex.Message);
+                return (false, "Update failed: " + ex.Message);
+            }
+        }
+
+        private void CheckAchievements()
+        {
+            foreach (var a in Pet.CheckAchievements(DateTime.Now))
+            {
+                PetCanvas.ShowMessage("\u2726 " + a.Name + " unlocked!", 4);
+                Sound.Play("achieve", SoundOn);
+                Announce("Achievement \u2014 " + a.Name, a.Desc);
+                SaveNow();
+            }
+        }
+
+        // ------------------------------------------------------------------ window
+        public void ApplyWindowSettings()
+        {
+            Topmost = Settings.AlwaysOnTop;
+            Opacity = Settings.Opacity;
+
+            if (_tray != null) _tray.Visible = Settings.TrayIcon;
+            if (!Settings.TrayIcon && !IsVisible) Show();
+
+            PetCanvas.InvalidateVisual();
+        }
+
+        public void SetClickThrough(bool on)
+        {
+            Settings.ClickThrough = on;
+            ApplyClickThrough(on);
+            SaveNow();
+            RebuildTrayMenu();
+            if (on)
+            {
+                Announce("Click-through is on", "Use Ctrl+Alt+T or the tray icon to make the pet clickable again.");
+            }
+        }
+
+        public void ToggleClickThrough()
+        {
+            SetClickThrough(!Settings.ClickThrough);
+        }
+
+        private void ApplyClickThrough(bool on)
+        {
+            try
+            {
+                var handle = new WindowInteropHelper(this).Handle;
+                if (handle == IntPtr.Zero) return;
+                int ex = GetWindowLong(handle, GwlExStyle);
+                if (on) ex |= WsExTransparent | WsExLayered;
+                else ex &= ~WsExTransparent;
+                SetWindowLong(handle, GwlExStyle, ex);
+                SetWindowPos(handle, IntPtr.Zero, 0, 0, 0, 0,
+                    SwpNoMove | SwpNoSize | SwpNoZOrder | SwpFrameChanged);
+            }
+            catch (Exception ex)
+            {
+                SaveManager.Log("click-through failed: " + ex.Message);
+            }
+        }
+
+        private void PositionWindow()
+        {
+            if (Settings.HasPosition && Settings.Left > -10000 && Settings.Top > -10000)
+            {
+                Left = Settings.Left;
+                Top = Settings.Top;
+            }
+            else
+            {
+                var wa = SystemParameters.WorkArea;
+                Left = wa.Right - Width - 26;
+                Top = wa.Bottom - Height - 40;
+            }
+        }
+
+        private void ClampToScreen()
+        {
+            double left = SystemParameters.VirtualScreenLeft;
+            double top = SystemParameters.VirtualScreenTop;
+            double right = left + SystemParameters.VirtualScreenWidth;
+            double bottom = top + SystemParameters.VirtualScreenHeight;
+
+            // free placement on every monitor, but never fully off-screen
+            Left = Math.Clamp(Left, left - Width + 80, right - 80);
+            Top = Math.Clamp(Top, top - 10, bottom - 60);
+        }
+
+        public void ResetPosition()
+        {
+            var wa = SystemParameters.WorkArea;
+            Left = wa.Right - Width - 26;
+            Top = wa.Bottom - Height - 40;
+            SaveWindowPosition();
+        }
+
+        private void SaveWindowPosition()
+        {
+            if (!IsVisible) return;
+            Settings.Left = Left;
+            Settings.Top = Top;
+            Settings.HasPosition = true;
+        }
+
+        public void SaveNow()
+        {
+            if (_suppressSave || _demo) return;
+            SaveWindowPosition();
+            SaveManager.Save(_save);
+            _lastSave = DateTime.Now;
+        }
+
+        public void OpenSaveFolder() => OpenFolder(SaveManager.Dir);
+        public void OpenModsFolder() => OpenFolder(SaveManager.ModsDir);
+
+        public void OpenFolder(string path)
+        {
+            try
+            {
+                Directory.CreateDirectory(path);
+                Process.Start(new ProcessStartInfo("explorer.exe", "\"" + path + "\"") { UseShellExecute = true });
+            }
+            catch (Exception ex) { SaveManager.Log("open folder failed: " + ex.Message); }
+        }
+
+        // ------------------------------------------------------------------ drag
+        private void OnRootMouseDown(object sender, MouseButtonEventArgs e)
+        {
+            if (FindAncestor<Button>(e.OriginalSource as DependencyObject) != null) return;
+
+            if (_pickerOpen)
+            {
+                if (FindAncestor<Border>(e.OriginalSource as DependencyObject) == PickerCard) return;
+                ClosePicker();
+                return;
+            }
+
+            if (e.ClickCount == 2)
+            {
+                OpenMenu("Status");
+                return;
+            }
+
+            _dragScreenStart = PointToScreen(e.GetPosition(this));
+            _dragWindowStart = new Point(Left, Top);
+            _dragStarted = DateTime.Now;
+            _dragging = true;
+            _dragMoved = false;
+            DragPanel.CaptureMouse();
+        }
+
+        private void OnRootMouseMove(object sender, MouseEventArgs e)
+        {
+            if (!_dragging) return;
+            if (e.LeftButton != MouseButtonState.Pressed)
+            {
+                EndDrag(false, e);
+                return;
+            }
+
+            var now = PointToScreen(e.GetPosition(this));
+            double scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
+            double dx = (now.X - _dragScreenStart.X) / scale;
+            double dy = (now.Y - _dragScreenStart.Y) / scale;
+
+            if (!_dragMoved && (Math.Abs(dx) > 4 || Math.Abs(dy) > 4)) _dragMoved = true;
+            if (_dragMoved)
+            {
+                Left = _dragWindowStart.X + dx;
+                Top = _dragWindowStart.Y + dy;
+            }
+        }
+
+        private void OnRootMouseUp(object sender, MouseButtonEventArgs e)
+        {
+            if (!_dragging) return;
+            EndDrag(true, e);
+        }
+
+        private void EndDrag(bool release, MouseEventArgs e)
+        {
+            _dragging = false;
+            if (DragPanel.IsMouseCaptured) DragPanel.ReleaseMouseCapture();
+            else if (IsMouseCaptured) ReleaseMouseCapture();
+
+            if (_dragMoved)
+            {
+                ClampToScreen();
+                SaveWindowPosition();
+                SaveNow();
+            }
+            else if (release && (DateTime.Now - _dragStarted).TotalMilliseconds < 600)
+            {
+                var p = e.GetPosition(PetCanvas);
+                if (p.X >= 0 && p.Y >= 0 && p.X <= PetCanvas.ActualWidth && p.Y <= PetCanvas.ActualHeight)
+                {
+                    PetThePet();
+                }
+            }
+        }
+
+        public void PetThePet()
+        {
+            if (!_powered) { PetCanvas.ShowMessage("zzZ... it's powered off.", 2.5); return; }
+            var now = DateTime.Now;
+            if ((now - _lastPet).TotalMilliseconds < 260) return;
+            _lastPet = now;
+
+            PetCanvas.PetIt();
+            Pet.Pettings++;
+            Pet.Joy += 1.6;
+            Pet.Clamp();
+            Sound.Play("pet", SoundOn);
+
+            if (_rnd.NextDouble() < 0.08)
+            {
+                Pet.Coins++;
+                PetCanvas.ShowMessage("+1 \u25CE", 1.4);
+                Sound.Play("coin", SoundOn);
+            }
+
+            CheckAchievements();
+        }
+
+        // ------------------------------------------------------------------ actions
+        private void OnFeedClick(object sender, RoutedEventArgs e)
+        {
+            Sound.Play("click", SoundOn);
+            if (Pet.IsEgg) { PetCanvas.ShowMessage("It's an egg... it can't eat yet.", 3); return; }
+            if (Pet.Asleep) { PetCanvas.ShowMessage("Shh \u2014 sleeping.", 2.5); return; }
+            OpenPicker(ItemKind.Food);
+        }
+
+        private void OnPlayClick(object sender, RoutedEventArgs e)
+        {
+            Sound.Play("click", SoundOn);
+            if (Pet.IsEgg) { PetCanvas.ShowMessage("Too soon to play \u2014 let it hatch.", 3); return; }
+            if (Pet.Asleep) { PetCanvas.ShowMessage("Shh \u2014 sleeping.", 2.5); return; }
+            if (Pet.Energy < 8) { PetCanvas.ShowMessage("Too tired to play. Try a nap.", 3); Sound.Play("error", SoundOn); return; }            var toy = OwnedToys().OrderByDescending(i => i.Joy).FirstOrDefault();
+            string msg;
+            if (toy != null)
+            {
+                Pet.Apply(toy);
+                PetCanvas.Eat(toy.Icon, toy.Color);
+                PetCanvas.Sparkle(toy.Color, 12);
+                msg = "Played with " + toy.Name + "!";
+            }
+            else
+            {
+                Pet.Joy += 9;
+                Pet.Energy -= 4;
+                Pet.Clamp();
+                PetCanvas.Sparkle("#FFD166", 10);
+                msg = "Had a lovely little romp!";
+            }
+
+            Pet.Plays++;
+            if ((DateTime.Now - _lastPlayCoin).TotalSeconds > 8)
+            {
+                Pet.Coins += 2;
+                _lastPlayCoin = DateTime.Now;
+                msg += "  +2 \u25CE";
+            }
+
+            Sound.Play("happy", SoundOn);
+            PetCanvas.ShowMessage(msg, 3.2);
+            AfterAction();
+        }
+
+        private IEnumerable<ItemDef> OwnedToys()
+        {
+            foreach (var kv in Pet.Inventory)
+            {
+                if (kv.Value <= 0) continue;
+                var item = GameData.FindItem(kv.Key);
+                if (item != null && item.Kind == ItemKind.Toy) yield return item;
+            }
+        }
+
+        public void PlayNow() => OnPlayClick(this, new RoutedEventArgs());
+
+        // ------------------------------------------------------------------ power / minimize
+        public bool Powered
+        {
+            get => _powered;
+            set
+            {
+                _powered = value;
+                UpdatePowerVisual();
+            }
+        }
+
+        private void OnPowerClick(object sender, RoutedEventArgs e)
+        {
+            Sound.Play("click", SoundOn);
+            TogglePower();
+        }
+
+        public string TogglePower()
+        {
+            _powered = !_powered;
+            UpdatePowerVisual();
+
+            string msg;
+            if (!_powered)
+            {
+                if (Pet.Asleep) Pet.ToggleSleep(DateTime.UtcNow);
+                Sound.Play("sleep", SoundOn);
+                msg = "Powering off — see you soon.";
+                PetCanvas.ShowMessage(msg, 3);
+            }
+            else
+            {
+                Sound.Play("wake", SoundOn);
+                msg = "Power on! Systems online.";
+                PetCanvas.ShowMessage(msg, 3);
+            }
+
+            PetCanvas.PowerOff = !_powered;
+            _save.Powered = _powered;
+            AfterAction();
+            return msg;
+        }
+
+        private void UpdatePowerVisual()
+        {
+            PetCanvas.PowerOff = !_powered;
+            PowerButton.ToolTip = _powered ? "Power off (sleep)" : "Power on (wake)";
+            var on = Color.FromRgb(0x8C, 0xFF, 0xC9);
+            var off = Color.FromRgb(0x6E, 0x86, 0x90);
+            PowerGlyph.Foreground = new SolidColorBrush(_powered ? on : off);
+            Shell.PowerOn = _powered;
+        }
+
+        private bool _trayHintShown;
+
+        public void MinimizeToTray()
+        {
+            SaveWindowPosition();
+            SaveNow();
+            if (!Settings.TrayIcon)
+            {
+                Settings.TrayIcon = true;
+                ApplyWindowSettings();
+                SaveNow();
+            }
+            Hide();
+            if (!_trayHintShown)
+            {
+                _trayHintShown = true;
+                Announce("Teluza Pets is still running", "Click the tray icon to bring your buddy back.");
+            }
+        }
+
+        private void OnMinimizeClick(object sender, RoutedEventArgs e)
+        {
+            Sound.Play("click", SoundOn);
+            MinimizeToTray();
+        }
+
+        private void OnMenuClick(object sender, RoutedEventArgs e)
+        {
+            Sound.Play("click", SoundOn);
+            OpenMenu("Status");
+        }
+
+        public void OpenMenu(string tab = "Status")
+        {
+            if (!IsVisible) ShowPet();
+            if (_menu == null)
+            {
+                _menu = new MenuWindow(this) { Owner = this };
+                _menu.Closed += (_, __) => _menu = null;
+            }
+            _menu.ShowTab(tab);
+            _menu.RefreshAll();
+            if (!_menu.IsVisible) _menu.Show();
+            _menu.PlaceNear(this);
+            _menu.Activate();
+        }
+
+        public string UseItem(string id)
+        {
+            var item = GameData.FindItem(id);
+            if (item == null) return "Hmm, unknown item.";
+            if (!Pet.Inventory.TryGetValue(id, out var count) || count <= 0) return "You're out of that.";
+            if (Pet.Asleep) return "Shh \u2014 let them sleep.";
+            if (Pet.IsEgg && item.Kind != ItemKind.Toy) return "The egg can't use that yet.";
+
+            if (item.Kind != ItemKind.Toy)
+            {
+                if (count <= 1) Pet.Inventory.Remove(id);
+                else Pet.Inventory[id] = count - 1;
+            }
+
+            Pet.Apply(item);
+            if (item.Cures && Pet.Sick)
+            {
+                Pet.Sick = false;
+                Pet.CuredOnce = true;
+            }
+
+            string msg;
+            if (item.Kind == ItemKind.Food)
+            {
+                Pet.Meals++;
+                PetCanvas.Eat(item.Icon, item.Color);
+                Sound.Play("eat", SoundOn);
+                msg = item.Name + " \u2014 yum!";
+            }
+            else if (item.Kind == ItemKind.Toy)
+            {
+                Pet.Plays++;
+                string bonus = "";
+                if ((DateTime.Now - _lastPlayCoin).TotalSeconds > 8)
+                {
+                    Pet.Coins += 2;
+                    _lastPlayCoin = DateTime.Now;
+                    bonus = "  +2 \u25CE";
+                }
+                PetCanvas.Eat(item.Icon, item.Color);
+                PetCanvas.Sparkle(item.Color, 12);
+                Sound.Play("happy", SoundOn);
+                msg = "Played with " + item.Name + "!" + bonus;
+            }
+            else
+            {
+                if (item.Hygiene > 0)
+                {
+                    Pet.Cleans++;
+                    PetCanvas.Bubbles();
+                    Sound.Play("bubble", SoundOn);
+                }
+                else
+                {
+                    Sound.Play("happy", SoundOn);
+                }
+                msg = item.Cures ? item.Name + " \u2014 feeling better!" : item.Name + " \u2014 nice!";
+            }
+
+            Pet.Clamp();
+            PetCanvas.ShowMessage(msg, 3.2);
+            AfterAction();
+            return msg;
+        }
+
+        public string BuyItem(ItemDef item)
+        {
+            if (item.Kind == ItemKind.Toy && Pet.Inventory.ContainsKey(item.Id))
+                return "You already own " + item.Name + ".";
+            if (Pet.Coins < item.Price)
+                return "Not enough coins. Play together to earn more!";
+
+            Pet.Coins -= item.Price;
+            Pet.Inventory[item.Id] = Pet.Inventory.TryGetValue(item.Id, out var n) ? n + 1 : 1;
+            Sound.Play("coin", SoundOn);
+            PetCanvas.ShowMessage("Bought " + item.Name + "!", 2.5);
+            AfterAction();
+            return "Bought " + item.Name + " for " + item.Price + " \u25CE.";
+        }
+
+        public string DoClean()
+        {
+            if (Pet.IsEgg) return "The egg is already spotless.";
+            if (Pet.Asleep) return "Shh \u2014 let them sleep.";
+            if (Pet.Inventory.TryGetValue("soap", out var soap) && soap > 0) return UseItem("soap");
+
+            Pet.Hygiene += 14;
+            Pet.Joy += 2;
+            Pet.Cleans++;
+            Pet.Clamp();
+            PetCanvas.Bubbles();
+            PetCanvas.ShowMessage("Brushed and polished!", 3);
+            Sound.Play("bubble", SoundOn);
+            AfterAction();
+            return "Brushed and polished!";
+        }
+
+        public string DoSleepToggle()
+        {
+            if (Pet.IsEgg) return "The egg is resting enough.";
+            Pet.ToggleSleep(DateTime.UtcNow);
+            string msg;
+            if (Pet.Asleep)
+            {
+                Sound.Play("sleep", SoundOn);
+                msg = "Zzz... good night.";
+            }
+            else
+            {
+                Sound.Play("wake", SoundOn);
+                msg = "Rested and ready!";
+            }
+            PetCanvas.ShowMessage(msg, 3);
+            AfterAction();
+            return msg;
+        }
+
+        public string DoMeds()
+        {
+            if (!Pet.Sick) return "Not sick \u2014 no medicine needed.";
+            if (Pet.Inventory.TryGetValue("meds", out var n) && n > 0) return UseItem("meds");
+            return "You're out of medicine. The shop has some.";
+        }
+
+        private void AfterAction()
+        {
+            CheckAchievements();
+            UpdateHud();
+            SaveNow();
+            _menu?.RefreshAll();
+        }
+
+        public void RenamePet(string name)
+        {
+            name = (name ?? "").Trim();
+            if (name.Length == 0) return;
+            if (name.Length > 14) name = name[..14];
+            Pet.Name = name;
+            PetCanvas.ShowMessage("Nice to meet you, I'm " + name + "!", 3);
+            AfterAction();
+        }
+
+        public void NewPet(string name, string speciesId)
+        {
+            name = (name ?? "").Trim();
+            if (name.Length == 0) name = "Mochi";
+            if (name.Length > 14) name = name[..14];
+            if (!GameData.Species.ContainsKey(speciesId)) speciesId = "mochi";
+
+            _save.Pet = new PetState
+            {
+                Name = name,
+                Species = speciesId,
+                BornUnix = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+                LastTickUnix = DateTimeOffset.UtcNow.ToUnixTimeSeconds()
+            };
+            SeedStarter(_save.Pet);
+            _save.Pet.Coins = 30;
+
+            PetCanvas.Bind(Pet, Settings);
+            PetCanvas.ResetForNewPet();
+            PetCanvas.ShowMessage("A new egg! Tap it to say hi.", 5);
+            _lastStage = "egg";
+            Sound.Play("hatch", SoundOn);
+            AfterAction();
+        }
+
+        public void ResetProgress()
+        {
+            NewPet(Pet.Name, Pet.Species);
+        }
+
+        public void ShowToast(string text) => PetCanvas.ShowMessage(text, 3);
+
+        public void RefreshTray() => RebuildTrayMenu();
+
+        // ------------------------------------------------------------------ picker
+        private void OpenPicker(ItemKind kind)
+        {
+            if (Pet.IsEgg)
+            {
+                PetCanvas.ShowMessage("It's an egg... it can't eat yet.", 3);
+                return;
+            }
+            if (Pet.Asleep)
+            {
+                PetCanvas.ShowMessage("Shh \u2014 sleeping.", 2.5);
+                return;
+            }
+
+            PickerItems.Children.Clear();
+            PickerTitle.Text = kind == ItemKind.Food ? "FEED" : "TOYS";
+
+            var entries = Pet.Inventory
+                .Where(kv => kv.Value > 0)
+                .Select(kv => (Key: kv.Key, Count: kv.Value, Item: GameData.FindItem(kv.Key)))
+                .Where(x => x.Item != null && x.Item.Kind == kind)
+                .OrderBy(x => x.Item!.Price)
+                .ToList();
+
+            if (entries.Count == 0)
+            {
+                var empty = new TextBlock
+                {
+                    Text = kind == ItemKind.Food ? "No food in your bag." : "No toys yet.",
+                    FontSize = 9,
+                    Foreground = new SolidColorBrush(Color.FromRgb(111, 168, 138)),
+                    Margin = new Thickness(4, 4, 4, 8),
+                    HorizontalAlignment = HorizontalAlignment.Center
+                };
+                PickerItems.Children.Add(empty);
+
+                var shop = MakeTile("+", "Open shop", "#7FE7B7", "SHOP");
+                shop.Width = 74;
+                shop.Click += (_, __) =>
+                {
+                    ClosePicker();
+                    OpenMenu("Shop");
+                };
+                PickerItems.Children.Add(shop);
+            }
+            else
+            {
+                foreach (var entry in entries)
+                {
+                    var item = entry.Item!;
+                    string badge = kind == ItemKind.Food ? "\u00D7" + entry.Count : "TOY";
+                    var tile = MakeTile(item.Icon, item.Name, item.Color, badge);
+                    string id = entry.Key;
+                    tile.Click += (_, __) =>
+                    {
+                        ClosePicker();
+                        UseItem(id);
+                    };
+                    PickerItems.Children.Add(tile);
+                }
+            }
+
+            _pickerOpen = true;
+            PickerLayer.Visibility = Visibility.Visible;
+            PetCanvas.ClearMessage();
+            Sound.Play("click", SoundOn);
+        }
+
+        private Button MakeTile(string glyph, string name, string colorHex, string badge)
+        {
+            var btn = new Button
+            {
+                Style = (Style)System.Windows.Application.Current.Resources["LcdTile"],
+                ToolTip = name,
+                Width = 62
+            };
+            var stack = new StackPanel();
+            stack.Children.Add(new TextBlock
+            {
+                Text = glyph,
+                FontSize = 16,
+                Foreground = ColorUtil.Brush(colorHex),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Margin = new Thickness(0, 0, 0, 0)
+            });
+            stack.Children.Add(new TextBlock
+            {
+                Text = name.Length > 13 ? name[..13] : name,
+                FontSize = 6.5,
+                Foreground = new SolidColorBrush(Color.FromRgb(191, 246, 221)),
+                HorizontalAlignment = HorizontalAlignment.Center
+            });
+            stack.Children.Add(new TextBlock
+            {
+                Text = badge,
+                FontSize = 7.5,
+                Foreground = new SolidColorBrush(Color.FromRgb(111, 168, 138)),
+                HorizontalAlignment = HorizontalAlignment.Center
+            });
+            btn.Content = stack;
+            return btn;
+        }
+
+        private void ClosePicker()
+        {
+            _pickerOpen = false;
+            PickerLayer.Visibility = Visibility.Collapsed;
+        }
+
+        private void OnPickerLayerDown(object sender, MouseButtonEventArgs e)
+        {
+            if (FindAncestor<Border>(e.OriginalSource as DependencyObject) == PickerCard) return;
+            ClosePicker();
+        }
+
+        private static T? FindAncestor<T>(DependencyObject? d) where T : DependencyObject
+        {
+            while (d != null)
+            {
+                if (d is T t) return t;
+                if (d is Visual || d is System.Windows.Media.Media3D.Visual3D)
+                    d = VisualTreeHelper.GetParent(d);
+                else
+                    d = System.Windows.LogicalTreeHelper.GetParent(d);
+            }
+            return null;
+        }
+
+        // ------------------------------------------------------------------ tray
+        private void BuildTray()
+        {
+            _tray = new Forms.NotifyIcon
+            {
+                Icon = _appIcon,
+                Text = "TeluzaPets",
+                Visible = Settings.TrayIcon
+            };
+            _tray.DoubleClick += (_, __) => Dispatcher.Invoke(ToggleVisibility);
+            RebuildTrayMenu();
+        }
+
+        private void RebuildTrayMenu()
+        {
+            if (_tray == null) return;
+            var menu = new Forms.ContextMenuStrip { ShowImageMargin = false, ShowCheckMargin = false };
+
+            void Add(string text, Action action)
+            {
+                menu.Items.Add(new Forms.ToolStripMenuItem(text, null,
+                    (_, __) => Dispatcher.Invoke(action)));
+            }
+
+            Add("Show  (Ctrl+Alt+M)", ShowPet);
+            Add("Minimize to tray", MinimizeToTray);
+            menu.Items.Add(new Forms.ToolStripSeparator());
+            Add("Feed\u2026", () => { ShowPet(); OpenPicker(ItemKind.Food); });
+            Add("Play", () => { ShowPet(); PlayNow(); });
+            Add("Clean", () => { ShowPet(); DoClean(); });
+            Add("Sleep / wake", () => { ShowPet(); DoSleepToggle(); });
+            Add("Medicine", () => { ShowPet(); DoMeds(); });
+            menu.Items.Add(new Forms.ToolStripSeparator());
+            Add("Care center\u2026", () => OpenMenu("Status"));
+            Add((_powered ? "\u2713 " : "   ") + "Power  (Ctrl+Alt+P)", () => { TogglePower(); RebuildTrayMenu(); });
+            Add((Settings.ClickThrough ? "\u2713 " : "   ") + "Click-through  (Ctrl+Alt+T)", ToggleClickThrough);
+            Add((Settings.AlwaysOnTop ? "\u2713 " : "   ") + "Always on top", () =>
+            {
+                Settings.AlwaysOnTop = !Settings.AlwaysOnTop;
+                ApplyWindowSettings();
+                SaveNow();
+                RebuildTrayMenu();
+            });
+            menu.Items.Add(new Forms.ToolStripSeparator());
+            Add("Save now", SaveNow);
+            Add("Quit TeluzaPets", QuitApp);
+
+            _tray.ContextMenuStrip = menu;
+        }
+
+        public void ToggleVisibility()
+        {
+            if (IsVisible) Hide();
+            else ShowPet();
+        }
+
+        public void ShowPet()
+        {
+            Show();
+            ClampToScreen();
+            Activate();
+        }
+
+        public void HideToTray()
+        {
+            if (!Settings.TrayIcon)
+            {
+                Settings.TrayIcon = true;
+                ApplyWindowSettings();
+                SaveNow();
+            }
+            Hide();
+            Announce("TeluzaPets is still here", "Click the tray icon to bring your buddy back.");
+        }
+
+        public void QuitApp()
+        {
+            _exiting = true;
+            SaveNow();
+            _timer.Stop();
+            _tray?.Dispose();
+            _tray = null;
+            System.Windows.Application.Current.Shutdown();
+        }
+
+        protected override void OnClosed(EventArgs e)
+        {
+            _timer.Stop();
+            _tray?.Dispose();
+            _tray = null;
+            base.OnClosed(e);
+            if (!_exiting)
+            {
+                SaveNow();
+                System.Windows.Application.Current.Shutdown();
+            }
+        }
+
+        // ------------------------------------------------------------------ hotkeys
+        private const int GwlExStyle = -20;
+        private const int WsExTransparent = 0x20;
+        private const int WsExLayered = 0x80000;
+        private const uint SwpNoSize = 0x0001;
+        private const uint SwpNoMove = 0x0002;
+        private const uint SwpNoZOrder = 0x0004;
+        private const uint SwpFrameChanged = 0x0020;
+        private const uint ModAlt = 0x0001;
+        private const uint ModControl = 0x0002;
+        private const uint ModNoRepeat = 0x4000;
+        private const int WmHotkey = 0x0312;
+
+        [DllImport("user32.dll")] private static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
+        [DllImport("user32.dll")] private static extern bool UnregisterHotKey(IntPtr hWnd, int id);
+        [DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
+        [DllImport("user32.dll")] private static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
+        [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter,
+            int x, int y, int cx, int cy, uint flags);
+
+        protected override void OnSourceInitialized(EventArgs e)
+        {
+            base.OnSourceInitialized(e);
+            var helper = new WindowInteropHelper(this);
+            var source = HwndSource.FromHwnd(helper.Handle);
+            source?.AddHook(WndProc);
+            RegisterHotKey(helper.Handle, 1, ModControl | ModAlt | ModNoRepeat, 0x54); // T
+            RegisterHotKey(helper.Handle, 2, ModControl | ModAlt | ModNoRepeat, 0x53); // S
+            RegisterHotKey(helper.Handle, 3, ModControl | ModAlt | ModNoRepeat, 0x4D); // M
+            RegisterHotKey(helper.Handle, 4, ModControl | ModAlt | ModNoRepeat, 0x50); // P
+        }
+
+        private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+        {
+            if (msg == WmHotkey)
+            {
+                int id = wParam.ToInt32();
+                if (id == 1)
+                {
+                    ToggleClickThrough();
+                    handled = true;
+                }
+                else if (id == 2)
+                {
+                    if (!Pet.IsEgg) DoSleepToggle();
+                    handled = true;
+                }
+                else if (id == 3)
+                {
+                    ShowPet();
+                    handled = true;
+                }
+                else if (id == 4)
+                {
+                    TogglePower();
+                    handled = true;
+                }
+            }
+            return IntPtr.Zero;
+        }
+
+        // ------------------------------------------------------------------ context menu
+        private void BuildContextMenu()
+        {
+            var cm = new ContextMenu();
+            cm.Items.Add(MenuItem("Feed\u2026", () => OpenPicker(ItemKind.Food)));
+            cm.Items.Add(MenuItem("Play", () => PlayNow()));
+            cm.Items.Add(MenuItem("Clean", () => DoClean()));
+            cm.Items.Add(MenuItem("Sleep / wake", () => DoSleepToggle()));
+            cm.Items.Add(MenuItem("Medicine", () => DoMeds()));
+            cm.Items.Add(new Separator());
+            cm.Items.Add(MenuItem("Care center\u2026", () => OpenMenu("Status")));
+            cm.Items.Add(MenuItem("Pet stats", () => OpenMenu("Status")));
+            cm.Items.Add(MenuItem("Shop", () => OpenMenu("Shop")));
+            cm.Items.Add(MenuItem("Settings", () => OpenMenu("Settings")));
+            cm.Items.Add(new Separator());
+            cm.Items.Add(MenuItem("Power on / off  (Ctrl+Alt+P)", () => TogglePower()));
+            cm.Items.Add(MenuItem("Hide to tray", HideToTray));
+            cm.Items.Add(MenuItem("Quit", QuitApp));
+            ContextMenu = cm;
+        }
+
+        private static MenuItem MenuItem(string header, Action action)
+        {
+            var item = new MenuItem { Header = header };
+            item.Click += (_, __) => action();
+            return item;
+        }
+
+        // ------------------------------------------------------------------ self test
+        private async void RunSelfTest()
+        {
+            var results = new List<string>();
+
+            void Step(string name, Func<string> action)
+            {
+                try { results.Add(name + ": " + action()); }
+                catch (Exception ex) { results.Add(name + " EX: " + ex.Message); }
+            }
+
+            try
+            {
+                await Task.Delay(700);
+                results.Add("start " + Pet.Name + " " + Pet.StageId + " coins=" + Pet.Coins);
+
+                Step("feed berry", () => UseItem("berry"));
+                Step("play", () => { PlayNow(); return Pet.Plays + " plays"; });
+                Step("clean", () => DoClean());
+                Step("sleep", () => DoSleepToggle());
+                Step("wake", () => DoSleepToggle());
+                Step("power off", () => TogglePower());
+                Step("power on", () => TogglePower());
+                Step("minimize button", () => { MinimizeToTray(); ShowPet(); return "tray ok"; });
+                Pet.Fullness = 90;
+                Step("eat animation", () => { UseItem("berry"); return "ate"; });
+                await Task.Delay(400);
+                Step("eat cleared", () => "eatLeft " + PetCanvas.EatLeft.ToString("0.00"));
+                Step("drag", () =>
+                {
+                    var before = new Point(Left, Top);
+                    Left += 120; Top += 40;
+                    ClampToScreen();
+                    bool moved = Math.Abs(Left - before.X) > 1 || Math.Abs(Top - before.Y) > 1;
+                    Left = before.X; Top = before.Y;
+                    return moved ? "moved " + before.X + "," + before.Y : "DID NOT MOVE";
+                });
+                Step("shell led", () => Shell.PowerOn ? "on" : "off");
+                Step("led off", () => { TogglePower(); var s = Shell.PowerOn ? "on" : "off"; TogglePower(); return s; });
+                Step("buy kibble", () => BuyItem(GameData.FindItem("kibble") ?? GameData.Items[0]));
+                Step("buy owned toy", () => BuyItem(GameData.FindItem("ball") ?? GameData.Items[0]));
+                Step("use toy", () => UseItem("ball"));
+                Step("give sickness", () => { Pet.Sick = true; return "sick"; });
+                Step("meds", () => DoMeds());
+                Step("rename", () => { RenamePet("Pixel"); return Pet.Name; });
+                Step("rename back", () => { RenamePet("Mochi"); return Pet.Name; });
+
+                Pet.AgeSeconds = GameData.BabySeconds + 10;
+                await Task.Delay(420);
+                Step("grow to child", () => Pet.StageId + " / " + Pet.StageName);
+
+                Pet.AgeSeconds = GameData.ChildSeconds + 10;
+                await Task.Delay(420);
+                Step("grow to adult", () => Pet.StageId + " / " + Pet.StageName);
+
+                Step("make perfect", () =>
+                {
+                    Pet.Fullness = 100; Pet.Joy = 100; Pet.Energy = 100;
+                    Pet.Hygiene = 100; Pet.Health = 100;
+                    CheckAchievements();
+                    return string.Join(",", Pet.Achieved);
+                });
+                Step("pet three times", () =>
+                {
+                    PetThePet(); PetThePet(); PetThePet();
+                    return "pettings " + Pet.Pettings;
+                });
+
+                OpenMenu("Shop");
+                await Task.Delay(500);
+                Step("menu opens", () => _menu == null ? "missing" : "ok");
+                if (_menu != null)
+                {
+                    _menu.ShowTab("Bag");
+                    _menu.RefreshAll();
+                    await Task.Delay(350);
+                    _menu.Close();
+                }
+
+                results.Add("end coins=" + Pet.Coins + " stage=" + Pet.StageId +
+                            " sick=" + Pet.Sick + " asleep=" + Pet.Asleep);
+                results.Add("SELFTEST OK");
+            }
+            catch (Exception ex)
+            {
+                results.Add("SELFTEST FAILED: " + ex);
+            }
+            finally
+            {
+                SaveManager.Log(string.Join(Environment.NewLine, results));
+                _suppressSave = true;
+                System.Windows.Application.Current.Shutdown();
+            }
+        }
+
+        // ------------------------------------------------------------------ screenshots
+        private void RunScreenshot()
+        {
+            if (_shotPath == null) return;
+            var delay = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1200) };
+            delay.Tick += async (_, __) =>
+            {
+                delay.Stop();
+                await Task.Delay(700);
+
+                if (_shotPicker && !Pet.IsEgg)
+                {
+                    OpenPicker(ItemKind.Food);
+                    await Task.Delay(450);
+                }
+
+                if (_shotOff) TogglePower();
+                await Task.Delay(1800); // let the power-down fade finish
+
+                // settle the message layer, then hide it: screenshots should show the game, not stubs
+                PetCanvas.ShowMessage("", 0);
+                PetCanvas.Advance(0.2);
+                UpdateLayout();
+                await Task.Delay(120);
+
+                CaptureTo(_shotPath);
+
+                if (_shotMenu)
+                {
+                    OpenMenu("Status");
+                    await Task.Delay(900);
+                    string dir = Path.GetDirectoryName(_shotPath) ?? ".";
+                    string baseName = Path.GetFileNameWithoutExtension(_shotPath);
+                    _menu?.CaptureTo(Path.Combine(dir, baseName + "-menu.png"));
+
+                    if (_shotTabs && _menu != null)
+                    {
+                        foreach (var tab in new[] { "Shop", "Bag", "Settings", "About" })
+                        {
+                            _menu.ShowTab(tab);
+                            _menu.RefreshAll();
+                            await Task.Delay(550);
+                            _menu.CaptureTo(Path.Combine(dir, baseName + "-" + tab.ToLowerInvariant() + ".png"));
+                        }
+                    }
+                }
+
+                _suppressSave = true;
+                System.Windows.Application.Current.Shutdown();
+            };
+            delay.Start();
+        }
+
+        public void CaptureTo(string path)
+        {
+            try
+            {
+                var dpi = VisualTreeHelper.GetDpi(this);
+                var bmp = new RenderTargetBitmap(
+                    (int)(ActualWidth * dpi.DpiScaleX),
+                    (int)(ActualHeight * dpi.DpiScaleY),
+                    dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32);
+                bmp.Render(this);
+                var encoder = new PngBitmapEncoder();
+                encoder.Frames.Add(BitmapFrame.Create(bmp));
+                using var fs = File.Create(path);
+                encoder.Save(fs);
+            }
+            catch (Exception ex)
+            {
+                SaveManager.Log("screenshot failed: " + ex);
+            }
+        }
+    }
+}

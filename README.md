@@ -1,0 +1,136 @@
+# Teluza Pets
+
+<img src="docs/icon.png" width="88" align="right" alt="Teluza Pets icon" />
+
+A handheld-pet style desktop companion for Windows. It lives in a small device window with a clear case, so the circuit board and chip show through while your buddy lives on the LCD. It hatches from an egg, grows through baby and child stages into adulthood, and keeps living while the app is closed (in the tray).
+
+Built with WPF on .NET 6. No external packages, no browser engine, no installer required.
+
+![pet window](docs/screenshot-pet.png)
+
+The feed picker and the care center:
+
+![feed picker](docs/screenshot-picker.png)
+
+![care center](docs/screenshot-menu.png)
+
+At night the screen dims and the stars come out:
+
+![night screen](docs/screenshot-night.png)
+
+Switched off with the **POWER** button in the case: the chip light turns grey and the screen goes dark.
+
+![standby screen](docs/screenshot-off.png)
+
+## Run it
+
+Double-click **`Teluza Pets.bat`** (or `publish\TeluzaPets.exe`). It starts in the background with a tray icon; there is no console window.
+
+`publish\TeluzaPets.exe` is a single-file build of the game: it is the only file you need to launch, and it uses the installed .NET 6 Desktop runtime.
+
+`run.bat` starts the dev build from `bin\`; rebuild after code changes with:
+
+```bat
+build.bat
+```
+
+To regenerate `publish\TeluzaPets.exe` (single-file release):
+
+```bat
+dotnet publish TeluzaPets.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none -o publish
+```
+
+If `dotnet` is not on PATH, the scripts use `%LOCALAPPDATA%\Microsoft\dotnet\dotnet.exe`.
+
+## Controls
+
+| Action | How |
+| --- | --- |
+| Move the device | drag anywhere on the shell (it remembers the spot on your screen) |
+| Minimize to tray | `MINIMIZE` button in the case, tray menu, or close the window; bring it back with `Ctrl+Alt+M` |
+| Power on / off | `POWER` button in the case (green chip light), or `Ctrl+Alt+P` |
+| Pet your buddy | click the screen |
+| Feed | `A` button, or right-click > Feed |
+| Play | `B` button |
+| Clean / sleep / medicine | right-click, tray menu, or care center |
+| Care center | `C` button, double-click the device, or tray menu |
+| Toggle click-through | `Ctrl+Alt+T` (or tray / settings) |
+| Toggle sleep | `Ctrl+Alt+S` |
+| Bring the window back | `Ctrl+Alt+M` |
+| Quick menu | right-click the device |
+| Quit | tray menu > Quit |
+
+The pet window is draggable and remembers its position. Click-through mode makes the whole window ignore the mouse, which is useful when it sits over an editor; `Ctrl+Alt+T` or the tray icon brings it back.
+
+## What is inside
+
+- **Five species** (Mochi, Neko, Usagi, Drago, Piyo), each with its own palette, ears and tail, plus procedural idle animation, blinking, moods and expressions.
+- **Life stages:** egg -> baby -> child -> adult, with care-based accessories (a crown for well-cared-for adults).
+- **Five stats:** fullness, joy, energy, hygiene, health. They decay in real time, including up to 8 hours of offline time.
+- **Sickness, sleep, medicine and care mistakes.** Neglect has consequences; naps restore energy.
+- **Shop, bag and coins.** 13 built-in items (plus 4 in the example mod), reusable toys, snacks, treats, soap, coffee and medicine.
+- **Achievements:** ten milestones, with tray notifications.
+- **Day/night screen**, stars, particles, hearts, bubbles and synthesized chiptune beeps.
+- **Settings:** opacity, pet size, always-on-top, click-through, tray icon, sound, notifications, day/night, particles, stat bars, start with Windows.
+- **Mod support** for foods, toys, care items and species.
+- **Its own mark:** the icon is the handheld itself - clear case, teal board, the buddy on the glass and the green power light on the chip. It is drawn by the app at 16-256 px for the taskbar, tray, Alt-Tab, the care-center header and the About tab.
+- **Autosave** every 20 seconds, on every action, and on exit. The previous save is kept as a backup.
+
+## Saves
+
+`%APPDATA%\TeluzaPets\save.json`
+
+A backup is written to `save.backup.json` on every save. `error.log` appears only if something goes wrong. Delete `save.json` (or use Settings > Reset progress) for a fresh egg.
+
+Set the `TELUZAPETS_DATA` environment variable to use a different data folder (handy for testing or a portable install).
+
+## Mods
+
+Bundled mods live in `mods\` next to the exe; user mods in `%APPDATA%\TeluzaPets\mods\`. A file is loaded on startup, and additions are skipped if an id already exists. See `mods\cozy-pack.json` for a working example: a species (`pip`) plus new food, a toy and a care item.
+
+```json
+{
+  "name": "My Mod",
+  "foods": [
+    {
+      "id": "moonpie",
+      "name": "Moon Pie",
+      "icon": "\u2726",
+      "color": "#FFD166",
+      "desc": "A crumbly little treat.",
+      "price": 9,
+      "fullness": 18,
+      "joy": 9
+    }
+  ],
+  "toys": [
+    { "id": "kite", "name": "Paper Kite", "icon": "\u25C6", "color": "#7FD7FF", "price": 22, "joy": 19, "energy": -5 }
+  ],
+  "care": [
+    { "id": "tea", "name": "Herbal Tea", "icon": "\u2615", "color": "#A8D8A0", "price": 9, "energy": 16, "health": 8 }
+  ],
+  "species": {
+    "pip": {
+      "name": "Pip",
+      "desc": "A round little songbird.",
+      "body": "#FFD166",
+      "accent": "#E8A93B",
+      "belly": "#FFF3D1",
+      "blush": "#FF9F9F",
+      "ears": "antenna",
+      "tail": "puff"
+    }
+  }
+}
+```
+
+Item effects are all optional numbers: `fullness`, `joy`, `energy`, `hygiene`, `health`; `cures: true` clears sickness. Species `ears` can be `round`, `cat`, `bunny`, `antenna` or `horns`; `tail` can be `puff`, `curl`, `thin` or `none`. Restart the app after changing mods.
+
+Icon glyphs use Segoe UI Symbol characters. Emoji can render unevenly in WPF, so single-symbol glyphs (✦ ▣ ▲ ◆ ● ✚ ✧ ♪ ≈) are the safest choice.
+
+## Notes
+
+- Windows 10/11, x64. The build targets `net6.0-windows`; the installed .NET 6 Desktop runtime is used.
+- The window is transparent and borderless by design. Use the tray icon or `Ctrl+Alt+M` to bring it back, `Ctrl+Alt+T` if click-through ever makes it feel "lost".
+- Offline simulation is capped at 8 hours so a long break does not kill your pet. Neglect makes your buddy sick and sad, but it never dies.
+- Development flags: `TeluzaPets.exe --demo --shot shot.png --shot-tabs` renders the demo pet and every menu tab to PNG files; add `--shot-picker` for the feed picker, `--night` to preview the night screen and `--shot-off` for the standby screen. `TeluzaPets.exe --icon docs` writes `icon-16.png` ... `icon-256.png` and `TeluzaPets.ico`; `screenshots.bat` runs both. `TeluzaPets.exe --selftest` exercises feeding, playing, cleaning, sleeping, shopping, medicine, renaming and evolution, then writes the results to `error.log` and exits. Demo and self-test modes never touch your save.

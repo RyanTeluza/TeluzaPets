@@ -1,0 +1,66 @@
+{
+  "name": "Cozy Pack",
+  "foods": [
+    {
+      "id": "starberry",
+      "name": "Starberry",
+      "icon": "\u2726",
+      "color": "#FFD166",
+      "desc": "Grown under a lucky moon. Slightly sparkly.",
+      "price": 7,
+      "fullness": 14,
+      "joy": 7,
+      "tag": "SNACK"
+    },
+    {
+      "id": "honeytoast",
+      "name": "Honey Toast",
+      "icon": "\u25A3",
+      "color": "#F2B45C",
+      "desc": "Warm, sticky and impossible to refuse.",
+      "price": 11,
+      "fullness": 24,
+      "joy": 10,
+      "energy": 4,
+      "tag": "MEAL"
+    }
+  ],
+  "toys": [
+    {
+      "id": "kite",
+      "name": "Paper Kite",
+      "icon": "\u25C6",
+      "color": "#7FD7FF",
+      "desc": "Only works on windy days. Probably.",
+      "price": 22,
+      "joy": 19,
+      "energy": -5,
+      "tag": "TOY"
+    }
+  ],
+  "care": [
+    {
+      "id": "herbaltea",
+      "name": "Herbal Tea",
+      "icon": "\u2615",
+      "color": "#A8D8A0",
+      "desc": "Calms a grumpy tummy and warms the toes.",
+      "price": 9,
+      "energy": 16,
+      "health": 8,
+      "tag": "CARE"
+    }
+  ],
+  "species": {
+    "pip": {
+      "name": "Pip",
+      "desc": "A round little songbird who hums while you work.",
+      "body": "#FFD166",
+      "accent": "#E8A93B",
+      "belly": "#FFF3D1",
+      "blush": "#FF9F9F",
+      "ears": "antenna",
+      "tail": "puff"
+    }
+  }
+}

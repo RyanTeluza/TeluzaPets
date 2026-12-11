@@ -1,0 +1,14 @@
+# build output
+bin/
+obj/
+*.user
+
+# the publish script packs the shipped files itself
+publish/
+releases/
+
+# editing and OS noise
+.vs/
+*.suo
+Thumbs.db
+desktop.ini

@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net6.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <LangVersion>10.0</LangVersion>
+    <AssemblyName>TeluzaPets</AssemblyName>
+    <RootNamespace>TeluzaPets</RootNamespace>
+    <Version>1.1.0</Version>
+    <Product>Teluza Pets</Product>
+    <Company>Teluza</Company>
+    <Copyright>Teluza</Copyright>
+    <AssemblyTitle>Teluza Pets desktop companion</AssemblyTitle>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <NoWarn>$(NoWarn);WFAC010</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Content Include="mods\**\*.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+</Project>

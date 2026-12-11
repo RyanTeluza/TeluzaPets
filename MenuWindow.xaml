@@ -1,0 +1,155 @@
+<Window x:Class="TeluzaPets.MenuWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Teluza Pets care center" Width="492" Height="632"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        ResizeMode="NoResize" ShowInTaskbar="False" Topmost="False"
+        WindowStartupLocation="Manual" Foreground="{StaticResource TextBrush}"
+        UseLayoutRounding="True" KeyDown="OnKeyDown">
+    <Grid Margin="12">
+        <Border Background="{StaticResource BgBrush}" CornerRadius="18"
+                BorderBrush="#2C3A4A" BorderThickness="1">
+            <Border.Effect>
+                <DropShadowEffect BlurRadius="30" ShadowDepth="8" Direction="270"
+                                  Opacity="0.45" Color="#000000" />
+            </Border.Effect>
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <!-- header -->
+                <Grid Grid.Row="0" Margin="20,14,14,2" MouseLeftButtonDown="OnHeaderDrag" Background="Transparent">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Image x:Name="BrandMark" Width="34" Height="34" Margin="0,0,10,0"
+                               RenderOptions.BitmapScalingMode="HighQuality" VerticalAlignment="Center" />
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="T E L U Z A  &#x00B7;  P E T S" FontFamily="Consolas" FontSize="12"
+                                       FontWeight="Bold" Foreground="{StaticResource AccentBrush}" />
+                            <TextBlock x:Name="SubtitleText" Text="care center" FontSize="11"
+                                       Foreground="{StaticResource MutedBrush}" Margin="1,1,0,0" />
+                        </StackPanel>
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                        <Border Background="{StaticResource PanelBrush}" CornerRadius="14" Padding="12,6"
+                                BorderBrush="{StaticResource StrokeBrush}" BorderThickness="1" Margin="0,0,8,0">
+                            <TextBlock x:Name="CoinsText" Text="&#x25CE; 30" FontFamily="Consolas"
+                                       FontWeight="Bold" FontSize="12" Foreground="{StaticResource WarnBrush}" />
+                        </Border>
+                        <Button Style="{StaticResource GhostButton}" Width="30" Height="30" Padding="0"
+                                FontSize="12" Content="&#x2715;" Click="OnCloseClick" ToolTip="Close (Esc)" />
+                    </StackPanel>
+                </Grid>
+
+                <!-- tabs -->
+                <TabControl x:Name="Tabs" Grid.Row="1" SelectionChanged="OnTabChanged">
+                    <TabItem Header="Shop">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                            <StackPanel x:Name="ShopPanel" Margin="20,2,20,20" />
+                        </ScrollViewer>
+                    </TabItem>
+                    <TabItem Header="Bag">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                            <StackPanel x:Name="BagPanel" Margin="20,2,20,20" />
+                        </ScrollViewer>
+                    </TabItem>
+                    <TabItem Header="Status">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                            <StackPanel x:Name="StatusPanel" Margin="20,2,20,20" />
+                        </ScrollViewer>
+                    </TabItem>
+                    <TabItem Header="Settings">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                            <StackPanel x:Name="SettingsPanel" Margin="20,2,20,20" />
+                        </ScrollViewer>
+                    </TabItem>
+                    <TabItem Header="About">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                            <StackPanel Margin="20,2,20,20">
+                                <TextBlock x:Name="AboutVersionText" Text="Teluza Pets" FontFamily="Consolas" FontSize="14"
+                                           FontWeight="Bold" Foreground="{StaticResource AccentBrush}" />
+                                <TextBlock Margin="0,4,0,0" TextWrapping="Wrap" FontSize="11.5"
+                                           Foreground="{StaticResource MutedBrush}"
+                                           Text="A tiny desktop companion that lives quietly on top of your work. It hatches, grows, eats, plays, naps and gets into trouble while you are away." />
+
+                                <TextBlock Text="UPDATES" Style="{StaticResource SectionLabel}" />
+                                <TextBlock FontSize="11.5" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
+                                           Text="Pull the newest version straight from the release. Your buddy, coins and settings are kept." />
+                                <Border Background="{StaticResource PanelBrush}" CornerRadius="10" Padding="10"
+                                        Margin="0,8,0,0" BorderBrush="{StaticResource StrokeBrush}" BorderThickness="1">
+                                    <TextBlock x:Name="UpdateStatusText" FontFamily="Consolas" FontSize="10"
+                                               Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
+                                               Text="Checking for the latest version is one click away." />
+                                </Border>
+                                <WrapPanel Margin="0,8,0,0">
+                                    <Button x:Name="CheckUpdatesButton" Style="{StaticResource GhostButton}"
+                                            Content="Check for updates" Margin="0,0,8,8" Click="OnCheckUpdatesClick" />
+                                    <Button x:Name="InstallUpdateButton" Style="{StaticResource GhostButton}"
+                                            Content="Update now" Margin="0,0,8,8" Visibility="Collapsed"
+                                            Click="OnInstallUpdateClick" />
+                                </WrapPanel>
+                                <TextBlock Margin="0,2,0,0" FontSize="10.5" Foreground="{StaticResource MutedBrush}"
+                                           TextWrapping="Wrap"
+                                           Text="The game looks for new versions on its own when it starts. It never installs anything without this button." />
+
+                                <TextBlock Text="HOW TO CARE" Style="{StaticResource SectionLabel}" />
+                                <TextBlock TextWrapping="Wrap" FontSize="11.5" LineHeight="18"
+                                           Foreground="{StaticResource MutedBrush}"
+                                           Text="Drag the device anywhere. Click the screen to pet your buddy. A feeds, B plays, C opens this care center. Right-click the device for quick actions. It keeps living while the app is closed (up to 8 hours of offline time is simulated)." />
+
+                                <TextBlock Text="HOTKEYS" Style="{StaticResource SectionLabel}" />
+                                <TextBlock FontFamily="Consolas" FontSize="11" LineHeight="19"
+                                           Foreground="{StaticResource MutedBrush}"
+                                           Text="Ctrl+Alt+T   toggle click-through&#x0a;Ctrl+Alt+S   sleep / wake&#x0a;Esc                close this window" />
+
+                                <TextBlock Text="MODS" Style="{StaticResource SectionLabel}" />
+                                <TextBlock TextWrapping="Wrap" FontSize="11.5" Foreground="{StaticResource MutedBrush}"
+                                           Text="Drop .json files into the mods folder to add foods, toys, care items and even new species. Restart the app to load them." />
+                                <Border Background="{StaticResource PanelBrush}" CornerRadius="10" Padding="10"
+                                        Margin="0,8,0,0" BorderBrush="{StaticResource StrokeBrush}" BorderThickness="1">
+                                    <TextBlock x:Name="ModsText" FontFamily="Consolas" FontSize="10"
+                                               Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Text="scanning..." />
+                                </Border>
+
+                                <WrapPanel Margin="0,14,0,0">
+                                    <Button Style="{StaticResource GhostButton}" Content="Open data folder"
+                                            Margin="0,0,8,8" Click="OnOpenDataClick" />
+                                    <Button Style="{StaticResource GhostButton}" Content="Open mods folder"
+                                            Margin="0,0,8,8" Click="OnOpenModsClick" />
+                                </WrapPanel>
+
+                                <StackPanel Orientation="Horizontal" Margin="0,2,0,10">
+                                    <Image x:Name="AboutMark" Width="84" Height="84"
+                                           RenderOptions.BitmapScalingMode="HighQuality" />
+                                    <StackPanel VerticalAlignment="Center" Margin="14,0,0,0">
+                                        <TextBlock Text="Teluza Pets" FontFamily="Consolas" FontSize="18"
+                                                   FontWeight="Bold" Foreground="{StaticResource AccentBrush}" />
+                                        <TextBlock Text="a small buddy in a clear case" FontSize="11"
+                                                   Foreground="{StaticResource MutedBrush}" Margin="0,2,0,0" />
+                                    </StackPanel>
+                                </StackPanel>
+
+                                <TextBlock Margin="0,10,0,0" TextWrapping="Wrap" FontSize="10.5"
+                                           Foreground="{StaticResource MutedBrush}"
+                                           Text="Saves live in %APPDATA%\TeluzaPets\save.json. A backup copy is written on every save. Made for you, with a lot of small beeps." />
+                            </StackPanel>
+                        </ScrollViewer>
+                    </TabItem>
+                </TabControl>
+
+                <!-- footer -->
+                <Border Grid.Row="2" Background="{StaticResource BgBrush}" Padding="20,7,20,12">
+                    <Grid>
+                        <TextBlock x:Name="FooterText" Text="tip: right-click the pet for quick actions"
+                                   FontSize="10" Foreground="{StaticResource MutedBrush}" />
+                        <TextBlock Text="drag the header to move" FontSize="10"
+                                   Foreground="{StaticResource MutedBrush}" HorizontalAlignment="Right" />
+                    </Grid>
+                </Border>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>

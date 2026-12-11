@@ -98,8 +98,10 @@ namespace TeluzaPets
 
         private void UpdateHeader()
         {
-            CoinsText.Text = "\u25CE " + Pet.Coins;
-            SubtitleText.Text = "care center \u00B7 " + Pet.Name + " the " + Pet.StageName.ToLowerInvariant();
+            CoinsText.Text = "\u25CE " + (_owner.Bank + Pet.Coins);
+            SubtitleText.Text = Pet.Dead
+                ? "care center \u00B7 " + Pet.Name + " rests in the garden \u00B7 " + _owner.Graves.Count + " grave" + (_owner.Graves.Count == 1 ? "" : "s")
+                : "care center \u00B7 " + Pet.Name + " the " + Pet.StageName.ToLowerInvariant();
         }
 
         public void PlaceNear(MainWindow owner)
@@ -747,36 +749,12 @@ namespace TeluzaPets
 
             SettingsPanel.Children.Add(new TextBlock
             {
-                Text = "Start over as another species",
-                FontSize = 11,
+                Text = "Your buddy comes from a random egg at the start of a run. Raise it to adulthood and a new egg can hatch beside it.",
+                FontSize = 10,
+                TextWrapping = TextWrapping.Wrap,
                 Foreground = B("MutedBrush"),
-                Margin = new Thickness(2, 8, 0, 6)
+                Margin = new Thickness(2, 10, 0, 2)
             });
-
-            var speciesWrap = new WrapPanel();
-            foreach (var species in GameData.Species.Values.OrderBy(s => s.Name))
-            {
-                var sp = species;
-                var button = new Button
-                {
-                    Style = S("GhostButton"),
-                    Content = "\u25CF " + sp.Name,
-                    Foreground = ColorUtil.Brush(sp.Body),
-                    Margin = new Thickness(0, 0, 6, 6)
-                };
-                button.Click += (_, __) =>
-                {
-                    var answer = MessageBox.Show(this,
-                        "Start over as " + sp.Name + "?\n\n" + _owner.Pet.Name + " will be replaced with a fresh egg.",
-                        "New pet", MessageBoxButton.YesNo, MessageBoxImage.Question);
-                    if (answer != MessageBoxResult.Yes) return;
-                    _owner.NewPet(_nameBox.Text, sp.Id);
-                    if (_nameBox != null) _nameBox.Text = _owner.Pet.Name;
-                    RefreshAll();
-                };
-                speciesWrap.Children.Add(button);
-            }
-            SettingsPanel.Children.Add(speciesWrap);
 
             AddSection(SettingsPanel, "WINDOW", "How the device sits on your desktop.");
 
@@ -883,8 +861,8 @@ namespace TeluzaPets
             {
                 var answer = MessageBox.Show(this,
                     "Start completely over?\n\n" +
-                    _owner.Pet.Name + ", all coins, items, rooms, jobs, achievements and streaks will be erased, " +
-                    "and you will return to the play menu with a brand new egg.\n\nThis cannot be undone.",
+                    _owner.Pet.Name + ", all coins, items, rooms, jobs, achievements, the graveyard and streaks will be erased, " +
+                    "and the little machine goes back to its title screen to hand you a brand new egg.\n\nThis cannot be undone.",
                     "Reset progress", MessageBoxButton.YesNo, MessageBoxImage.Warning,
                     MessageBoxResult.No);
                 if (answer == MessageBoxResult.Yes)
@@ -1026,8 +1004,11 @@ namespace TeluzaPets
             LooksPanel.Children.Clear();
             var pet = _owner.Pet;
 
+            var only = Looks.VariantsFor(pet.Species);
             AddSection(LooksPanel, "COLOURWAYS",
-                "Peck the egg and the buddy inside can come out in any of these. Change the look any time you like \u2014 it never costs a coin.");
+                only.Count == 1
+                    ? "Every " + GameData.SpeciesOf(pet.Species).Name + " comes out in one colourway, and that is the one you have. No choosing here."
+                    : "Peck the egg and a " + GameData.SpeciesOf(pet.Species).Name + " can come out in any of these. Change the look any time you like \u2014 it never costs a coin.");
 
             var ids = GameData.Species.Keys.OrderBy(k => k).ToList();
             var choices = new WrapPanel { Margin = new Thickness(0, 0, 0, 6) };
@@ -1043,11 +1024,13 @@ namespace TeluzaPets
                     Margin = new Thickness(0, 0, 6, 6),
                     Opacity = id == pet.Species ? 1 : 0.65
                 };
-                button.Click += (_, __) => _owner.ChangeSpecies(id);
+                button.Cursor = Cursors.Arrow;
+                button.Click += (_, __) => _owner.ShowToast("The species comes from the egg. You can't swap it.");
                 choices.Children.Add(button);
                 index++;
             }
-            AddSection(LooksPanel, "SPECIES", "Which buddy lives in the case right now.");
+            AddSection(LooksPanel, "SPECIES",
+                "The egg decides who lives in the case. No swapping: it can only hatch as one of these.");
             LooksPanel.Children.Add(choices);
 
             AddSection(LooksPanel, "THIS BUDDY", "Tried so far: " + pet.TriedVariants.Count + " of " + Looks.All.Length + ".");

@@ -4,7 +4,15 @@
 
 A handheld-pet style desktop companion for Windows. It lives in a small device window with a clear case, so the circuit board and chip show through while your buddy lives on the LCD. It hatches from an egg, grows through baby and child stages into adulthood, and keeps living while the app is closed (in the tray).
 
-Every launch opens with the **play menu** on the little machine. Press **PLAY** and it rolls a random egg for you, so your first pet is always a surprise; from then on the pet screen is one click away. The menu stays out of the way while a buddy is already in progress, and comes back after a **Reset everything** in Settings, which wipes the name, coins, items, rooms, jobs, achievements and streaks and drops you back at the menu with a blank slate.
+Everything happens on the little machine's own screen. It boots to a **title screen** drawn on the LCD — the name, a bobbing egg and **PRESS A TO START** — and the A button peels a **random egg**: the species and its colourway are both rolled for you, so you never choose who you get. The egg wobbles, cracks, and the buddy steps out.
+
+**C** on the title screen opens the care center. Switching the machine off with **POWER** and back on returns to the title screen, and so does **Reset everything** in Settings, which wipes the name, coins, items, rooms, jobs, graves and streak and rolls a brand new egg.
+
+When a buddy grows up it can hatch a new egg beside it, and when one passes on there is a gravestone: the care center keeps the garden, and every stone keeps the line it was given.
+
+![title screen](docs/screenshot-title.png)
+
+![hatching egg](docs/screenshot-hatch.png)
 
 Built with WPF on .NET 6. No external packages, no browser engine, no installer required.
 
@@ -40,7 +48,7 @@ Each buddy is drawn to look like its name, and grows into its own shape: babies 
 | **Drago** | a green baby dragon: little horns, dorsal spikes, bat wings, a spade tail and a snout with a tiny fang |
 | **Piyo** | a round yellow songbird with a cowlick antenna and a puff tail |
 
-Every buddy also comes in **five colourways** (Classic, Spotted, Starlight, Striped and Patchwork) that you can buy and wear from the Looks tab, so the same species can look completely different.
+Every buddy also comes in **five colourways** (Classic, Spotted, Starlight, Striped and Patchwork). The egg rolls one of them, and the Looks tab lets you swap between the colourways that species can hatch as. The species itself is set by the egg and cannot be picked — there is no species chooser anywhere in the game.
 
 A nap is worth watching: the buddy floats up off the floor, breathes slowly, and its **PWR** bar refills at about 7.5 a minute, so an empty battery takes roughly 13 minutes to top off.
 
@@ -74,6 +82,8 @@ If `dotnet` is not on PATH, the scripts use `%LOCALAPPDATA%\Microsoft\dotnet\dot
 | Minimize to tray | `MINIMIZE` button in the case, tray menu, or close the window; bring it back with `Ctrl+Alt+M` |
 | Power on / off | `POWER` button in the case (green chip light), or `Ctrl+Alt+P` |
 | Pet your buddy | click the screen |
+| Start the game | `A` button on the title screen (a random egg is rolled for you) |
+| Care center from the title screen | `C` button |
 | Feed | `A` button, or right-click > Feed |
 | Play | `B` button |
 | Clean / sleep / medicine | right-click, tray menu, or care center |

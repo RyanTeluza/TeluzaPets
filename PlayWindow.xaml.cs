@@ -23,6 +23,9 @@ namespace TeluzaPets
         /// <summary>True once play has been pressed.</summary>
         public bool Playing { get; private set; }
 
+        /// <summary>True when the player chose to carry on with the run they already had.</summary>
+        public bool Continued { get; private set; }
+
         public PlayWindow(MainWindow owner)
         {
             InitializeComponent();
@@ -30,7 +33,45 @@ namespace TeluzaPets
             Owner = owner;
             BrandMark.Source = AppIcon.ToImageSource(AppIcon.Create());
             UpdateMusicLabel();
-            Loaded += (_, __) => CenterOnOwner();
+            Loaded += (_, __) => { CenterOnOwner(); ShowSavedRun(); };
+        }
+
+        /// <summary>
+        /// If this machine holds a run worth keeping (a buddy, coins, a garden), the menu offers to
+        /// carry on with it; otherwise there is nothing to continue and the big PLAY button pulls the egg.
+        /// </summary>
+        private void ShowSavedRun()
+        {
+            if (!_owner.HasResumableRun) return;
+            PlayButton.Visibility = Visibility.Collapsed;
+            ContinueButton.Visibility = Visibility.Visible;
+            NewGameButton.Visibility = Visibility.Visible;
+            Blurb.Text = _owner.SavedRunSummary();
+            EggGlyph.Text = "\u2665";
+            SubLine.Text = "run found \u00B7 pick up where you left off";
+            CenterOnOwner();
+        }
+
+        private void OnContinueClick(object sender, RoutedEventArgs e)
+        {
+            if (Continued) return;
+            Continued = true;
+            Sound.Play("click", _owner.Settings.Sound && !_owner.Settings.Muted);
+            _owner.ResumeRun();
+            Close();
+        }
+
+        private void OnNewGameClick(object sender, RoutedEventArgs e)
+        {
+            if (Continued) return;
+            var answer = MessageBox.Show(this,
+                "Start over?\n\nThis erases every buddy, coin and grave in this run and hands you a brand new random egg.\n\nThis cannot be undone.",
+                "Start over", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
+            if (answer != MessageBoxResult.Yes) return;
+            Sound.Play("click", _owner.Settings.Sound && !_owner.Settings.Muted);
+            _owner.StartOverRun();
+            Playing = true;
+            Close();
         }
 
         /// <summary>Something changed under us (power off, reset): get out of the way.</summary>

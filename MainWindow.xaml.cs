@@ -20,7 +20,7 @@ using Draw = System.Drawing;
 
 namespace TeluzaPets
 {
-    public partial class MainWindow : Window
+    public partial class MainWindow : Window, UI.MainWindowAccess
     {
         private SaveFile _save = new();
         private readonly DispatcherTimer _timer;
@@ -37,6 +37,8 @@ namespace TeluzaPets
         private DateTime _lastPet = DateTime.MinValue;
         private DateTime _lastPlayCoin = DateTime.MinValue;
         private string _lastStage = "egg";
+        private int _runGen;          // bumps for every new buddy, so a grave is only dug once
+        private int _deadHandled = -1;
         private bool _pickerOpen;
         private bool _exiting;
 
@@ -223,39 +225,83 @@ namespace TeluzaPets
         /// A fresh buddy is waiting: show the little play menu first. Pressing play rolls the egg,
         /// then the buddy appears. Nothing here touches an existing save.
         /// </summary>
-        public void ShowPlayGate()
-        {
-            _gateOpen = true;
-            _menu?.Close();
-            var gate = new PlayWindow(this);
-            PlayWindow.Current = gate;
-            gate.Closed += (_, __) =>
-            {
-                _gateOpen = false;
-                PlayWindow.Current = null;
-                if (gate.Playing)
-                {
-                    // the egg is rolled; show it on the pet screen from now on
-                    _started = true;
-                    _welcomeShown = false;
-                    _resetPending = false;
-                    PetCanvas.Bind(Pet, Settings);
-                    PetCanvas.Rebind();
-                    _lastFrame = DateTime.Now;
-                    _lastStage = Pet.StageId;
-                    UpdateHud();
-                    SaveNow();
-                    _menu?.RefreshAll();
-                }
+        public void ShowPlayGate() => ShowMainMenu();
 
-                // the timer only runs once somebody is actually looking at a buddy
-                if (!_gateOpen && _powered && _started && !_welcomeShown) _timer.Start();
-                StartScreenMusic();
-            };
-            gate.Show();
+        // ------------------------------------------------------------------ main menu on the LCD
+        private bool _gateOpen;
+        private TitleScreen? _screenMenu;
+
+        /// <summary>
+        /// The machine's own front door: a little title screen drawn on the LCD, waiting for the A
+        /// button. Pressing it rolls the random egg and rolls the hatch animation on the glass.
+        /// </summary>
+        public void ShowMainMenu()
+        {
+            HideOverlays();
+            _gateOpen = true;
+            _timer.Stop();
+            StartScreenMusic();
+
+            // the A button on the glass starts it; C opens the care center, which is its own thing
+            if (_screenMenu == null)
+            {
+                _screenMenu = new TitleScreen(this);
+                PetCanvas.MenuScreen = _screenMenu;
+            }
+            PetCanvas.Bind(Pet, Settings);
+            PetCanvas.ShowMenuScreen();
+            PetCanvas.InvalidateVisual();
         }
 
-        private bool _gateOpen;
+        /// <summary>The A button on the main menu: roll the egg, then watch it hatch on the glass.</summary>
+        public void StartFromMenu()
+        {
+            if (!_gateOpen) return;
+            _screenMenu = null;
+            _gateOpen = false;
+            PetCanvas.MenuScreen = null;
+
+            RollEggAtGate();
+            _started = true;
+            _resetPending = false;
+            _welcomeShown = false;
+            PetCanvas.Bind(Pet, Settings);
+            PetCanvas.Rebind();
+            PetCanvas.PlayHatchAnimation();
+            _hatchStarted = DateTime.Now;
+            _lastFrame = DateTime.Now;
+            _lastStage = "egg";
+            UpdateHud();
+            RebuildTrayMenu();
+            if (_powered) _timer.Start();
+            Sound.Play("hatch", SoundOn);
+            SaveNow();
+        }
+
+        /// <summary>Leaving the title screen without starting (C went to the care center instead).</summary>
+        public void LeaveMenuScreen()
+        {
+            _screenMenu = null;
+            _gateOpen = false;
+            PetCanvas.MenuScreen = null;
+            PetCanvas.ShowPetScreen();
+        }
+
+        /// <summary>True when the title screen is the thing on the glass.</summary>
+        public bool OnMainMenu => _gateOpen;
+
+        /// <summary>Number of eggs peeled so far, shown on the title screen.</summary>
+        public int EggsPeeled => HasBuddyInProgress ? Math.Max(1, Pet.Hatches) : 0;
+
+        /// <summary>The best streak the player has had, shown on the title screen.</summary>
+        public int BestStreak => _save.Graves.Count == 0 ? Pet.BestStreak
+            : new[] { Pet.BestStreak, _save.Graves.Count }.Max();
+
+        private void HideOverlays()
+        {
+            ArcadePanel.Visibility = Visibility.Collapsed;
+            PickerLayer.Visibility = Visibility.Collapsed;
+        }
 
         /// <summary>True when the little machine is showing the play menu instead of a buddy.</summary>
         public bool GateOpen => _gateOpen;
@@ -265,7 +311,9 @@ namespace TeluzaPets
         {
             var ids = GameData.Species.Keys.OrderBy(k => k).ToList();
             string species = ids.Count == 0 ? "mochi" : ids[_rnd.Next(ids.Count)];
-            var variant = Looks.All[_rnd.Next(Looks.All.Length)].Id;
+            // the colourway is rolled inside whatever that species can actually hatch as
+            var variants = Looks.VariantsFor(species);
+            var variant = variants.Count == 0 ? "classic" : variants[_rnd.Next(variants.Count)].Id;
             return (species, variant);
         }
 
@@ -322,6 +370,8 @@ namespace TeluzaPets
                 else if (args[i] == "--sleep") _demoSleep = true;
                 else if (args[i] == "--room" && i + 1 < args.Length) _demoRoom = args[++i];
                 else if (args[i] == "--shot-gate") _shotGate = true;
+                else if (args[i] == "--shot-title") _shotTitle = true;
+                else if (args[i] == "--shot-hatch") _shotHatch = true;
                 else if (args[i] == "--job") _demoJob = true;
             }
         }
@@ -332,6 +382,8 @@ namespace TeluzaPets
         private bool _demoSleep;
         private string? _demoRoom;
         private bool _shotGate;
+        private bool _shotTitle;
+        private bool _shotHatch;
         private bool _demoJob;
 
         private static double AgeForStage(string? stage) => stage switch
@@ -402,8 +454,11 @@ namespace TeluzaPets
             double dt = (now - _lastFrame).TotalSeconds;
             _lastFrame = now;
 
-            if (!_demo) Pet.Tick(DateTime.UtcNow);
+            int runGen = _runGen;
+            if (!_demo && !_gateOpen) Pet.Tick(DateTime.UtcNow);
+            if (!_demo && Pet.Dead && _deadHandled != runGen) { _deadHandled = runGen; OnBuddyDied(); }
             PetCanvas.Advance(dt);
+            if (Pet.Dead) Grave.Advance(dt);
             Shell.Advance(dt);
             AdvanceArcade(dt);
 
@@ -464,6 +519,7 @@ namespace TeluzaPets
         private void UpdateHud()
         {
             var led = !_powered ? (Color)ColorConverter.ConvertFromString("#50626C")
+                : Pet.Dead ? (Color)ColorConverter.ConvertFromString("#9AA7B4")
                 : Pet.Sick || Pet.Health < 30
                 ? (Color)ColorConverter.ConvertFromString("#FF8A8A")
                 : Pet.Asleep ? (Color)ColorConverter.ConvertFromString("#9FC8FF")
@@ -474,9 +530,20 @@ namespace TeluzaPets
             Led.Opacity = _powered ? 1 : 0.35;
             if (Led.Effect is DropShadowEffect glow) glow.Color = led;
 
+            if (NextEggButton != null)
+                NextEggButton.Visibility = Pet.Dead ? Visibility.Visible : Visibility.Collapsed;
+
+            if (Grave != null)
+            {
+                Grave.Visibility = Pet.Dead ? Visibility.Visible : Visibility.Collapsed;
+                if (Grave.BuddyName != Pet.Name) { Grave.BuddyName = Pet.Name; Grave.InvalidateVisual(); }
+            }
+
             if (_tray != null)
             {
-                string text = Pet.Name + " \u00B7 " + Pet.StageName + " \u00B7 " + Pet.MoodLabel;
+                string text = Pet.Dead
+                    ? Pet.Name + " \u00B7 resting in the garden"
+                    : Pet.Name + " \u00B7 " + Pet.StageName + " \u00B7 " + Pet.MoodLabel;
                 _tray.Text = text.Length > 62 ? text[..62] : text;
             }
         }
@@ -484,6 +551,7 @@ namespace TeluzaPets
         private void WarnIfNeeded()
         {
             if (!Settings.Notifications || _tray == null) return;
+            if (Pet.Dead) return;
 
             if (Pet.Sick)
             {
@@ -950,6 +1018,7 @@ namespace TeluzaPets
         public void PetThePet()
         {
             if (!_powered) { PetCanvas.ShowMessage("zzZ... it's powered off.", 2.5); return; }
+            if (Pet.Dead) { PetCanvas.ShowMessage(Pet.Name + " \u00B7 " + Pet.Epitaph, 5); return; }
             var now = DateTime.Now;
             if ((now - _lastPet).TotalMilliseconds < 260) return;
             _lastPet = now;
@@ -971,9 +1040,19 @@ namespace TeluzaPets
         }
 
         // ------------------------------------------------------------------ actions
+        private void OnNextEggClick(object sender, RoutedEventArgs e)
+        {
+            Sound.Play("hatch", SoundOn);
+            HatchNextBuddy();
+        }
+
         private void OnFeedClick(object sender, RoutedEventArgs e)
         {
+            // on the front door the A button is "start"
+            if (_gateOpen) { Sound.Play("click", SoundOn); StartFromMenu(); return; }
+            if (Hatching) return;               // let the egg finish hatching first
             Sound.Play("click", SoundOn);
+            if (Pet.Dead) { PetCanvas.ShowMessage("Nothing on this screen needs feeding now.", 3); return; }
             if (Pet.IsEgg) { PetCanvas.ShowMessage("It's an egg... it can't eat yet.", 3); return; }
             if (Pet.Asleep) { PetCanvas.ShowMessage("Shh \u2014 sleeping.", 2.5); return; }
             OpenPicker(ItemKind.Food);
@@ -981,6 +1060,7 @@ namespace TeluzaPets
 
         private void OnPlayClick(object sender, RoutedEventArgs e)
         {
+            if (_gateOpen) { Sound.Play("click", SoundOn); StartFromMenu(); return; }
             Sound.Play("click", SoundOn);
             if (Pet.IsEgg) { PetCanvas.ShowMessage("Too soon to play \u2014 let it hatch.", 3); return; }
             if (Pet.Asleep) { PetCanvas.ShowMessage("Shh \u2014 sleeping.", 2.5); return; }
@@ -1070,15 +1150,23 @@ namespace TeluzaPets
 
             if (!_powered)
             {
-                // the little screen goes dark: so does the play menu
-                PlayWindow.Current?.QuietClose();
+                // the little screen goes dark, and so does its main menu
+                PetCanvas.MenuScreen = null;
+                _gateOpen = false;
+                _screenMenu = null;
+            }
+            else if (_powered && _screenMenu != null && HasBuddyInProgress && !_demo)
+            {
+                // was on the front door with a buddy already going: back to the buddy
+                LeaveMenuScreen();
+                _timer.Start();
             }
             else if (!HasBuddyInProgress)
             {
                 // switching on with nothing going on shows the front door again
                 _timer.Stop();
                 _welcomeShown = false;
-                ShowPlayGate();
+                ShowMainMenu();
             }
 
             StartScreenMusic();   // standby is silent, back on brings the tune around again
@@ -1124,6 +1212,12 @@ namespace TeluzaPets
         private void OnMenuClick(object sender, RoutedEventArgs e)
         {
             Sound.Play("click", SoundOn);
+            if (_gateOpen)
+            {
+                // the front door offers the care center instead
+                OpenMenu("Shop");
+                return;
+            }
             OpenMenu("Status");
         }
 
@@ -1426,6 +1520,12 @@ namespace TeluzaPets
                 WindowScale = scale
             };
 
+            // the garden and the family's coins go with the rest of the run
+            _save.Graves = new List<GraveRecord>();
+            _save.Bank = 0;
+            _runGen++;
+            _deadHandled = _runGen;   // a gravestone from the old run does not follow us
+
             PetCanvas.Bind(Pet, Settings);
             PetCanvas.ResetForNewPet();
             _lastStage = Pet.StageId;
@@ -1435,11 +1535,115 @@ namespace TeluzaPets
             _menu?.RefreshAll();
             SaveNow();
 
-            // back to the front door: press play to meet a brand new egg
-            ShowPlayGate();
+            // back to the front door: wait for A, then the egg
+            ShowMainMenu();
         }
 
         public void ShowToast(string text) => PetCanvas.ShowMessage(text, 3);
+
+        // ------------------------------------------------------------------ a run worth keeping
+        /// <summary>True while this machine holds a run the "Continue" button can pick back up.</summary>
+        public bool HasResumableRun =>
+            Settings.Started && !_resetPending && Pet.StageId != "egg" && Pet.AgeSeconds > 60 && !Pet.Dead;
+
+        public string SavedRunSummary()
+        {
+            var pet = Pet;
+            if (pet.Dead) return pet.Name + " is resting in the garden \u00B7 start over for a new egg";
+            return pet.Name + " the " + GameData.StageName(pet.StageId).ToLowerInvariant() +
+                   " \u00B7 " + pet.Coins + " coins \u00B7 " + (pet.AgeSeconds / 3600.0).ToString("0") + "h old";
+        }
+
+        /// <summary>Carries on with an existing run: same buddy, same coins, same garden.</summary>
+        public void ResumeRun()
+        {
+            _started = true;
+            _resetPending = false;
+            _welcomeShown = false;
+            PetCanvas.Bind(Pet, Settings);
+            PetCanvas.Rebind();
+            PetCanvas.RefreshTheme();
+            _lastFrame = DateTime.Now;
+            _lastStage = Pet.StageId;
+            UpdateHud();
+            RebuildTrayMenu();
+            _menu?.RefreshAll();
+            if (_powered) _timer.Start();
+            SaveNow();
+        }
+
+        /// <summary>
+        /// "Start over" from the menu: erases this run - buddies, coins, graves, garden - and rolls
+        /// a brand new random egg, keeping only where the machine sits on screen.
+        /// </summary>
+        public void StartOverRun()
+        {
+            _runGen++;
+            _timer.Stop();
+            _welcomeShown = false;
+            _resetPending = false;
+            _started = true;
+
+            _save.Graves = new List<GraveRecord>();
+            _save.Bank = 0;
+            _deadHandled = _runGen;
+            _save.Settings.Started = true;
+            _save.Pet = new PetState();          // the egg is not even rolled until the menu hands it out
+            PetCanvas.Bind(Pet, Settings);
+            _menu?.Close();
+            _menu?.RefreshAll();
+            RebuildTrayMenu();
+            SaveNow();
+            ShowMainMenu();                      // straight back to the little machine's front door
+        }
+
+        /// <summary>Called by the frame loop when the buddy on screen has just passed on.</summary>
+        private void OnBuddyDied()
+        {
+            var pet = Pet;
+            _save.Graves.Add(new GraveRecord
+            {
+                Name = pet.Name,
+                Species = pet.Species,
+                Variant = pet.Variant,
+                DiedUnix = pet.DiedUnix,
+                AgeSeconds = (long)pet.AgeSeconds,
+                Reason = pet.DeathReason,
+                Epitaph = pet.Epitaph
+            });
+            _save.Pet.Coins = 0;
+            Sound.Play("sad", SoundOn);
+            PetCanvas.ShowMessage(pet.Name + " has passed on.", 8);
+            RebuildTrayMenu();
+            _menu?.RefreshAll();
+            SaveNow();
+        }
+
+        /// <summary>Rolls a new egg beside the one who passed on.</summary>
+        public void HatchNextBuddy()
+        {
+            if (!Pet.Dead) return;
+            _timer.Stop();
+            _runGen++;
+            _deadHandled = _runGen;
+            RollEggAtGate();
+            PetCanvas.ShowMessage("A new egg, in the same little house.", 6);
+            _lastStage = Pet.StageId;
+            RebuildTrayMenu();
+            _menu?.RefreshAll();
+            if (_powered) _timer.Start();
+            SaveNow();
+        }
+
+        /// <summary>How the family carries on: wages from grown-up buddies, shared across eggs.</summary>
+        public int Bank
+        {
+            get => _save.Bank;
+            set { _save.Bank = value; }
+        }
+
+        /// <summary>The garden behind the machine: every buddy who has passed on this run.</summary>
+        public List<GraveRecord> Graves => _save.Graves;
 
         public void RefreshTray() => RebuildTrayMenu();
 
@@ -1466,8 +1670,13 @@ namespace TeluzaPets
             OpenArcade();
         }
 
+        /// <summary>Little decorative treats are still landing while the egg hatches.</summary>
+        public bool Hatching => PetCanvas.Hatching || (DateTime.Now - _hatchStarted).TotalSeconds < 4.5;
+        private DateTime _hatchStarted = DateTime.MinValue;
+
         private void OpenArcade()
         {
+            if (_gateOpen || Hatching) return;   // not over the title screen or a hatching egg
             ClosePicker();
             ArcadePanel.Visibility = Visibility.Visible;
             Arcade.Bind(_arcade);
@@ -1828,6 +2037,7 @@ namespace TeluzaPets
 
             Add("Show  (Ctrl+Alt+M)", ShowPet);
             Add("Minimize to tray", MinimizeToTray);
+            if (Pet.Dead) Add("Hatch a new egg", () => { ShowPet(); HatchNextBuddy(); });
             menu.Items.Add(new Forms.ToolStripSeparator());
             Add("Feed\u2026", () => { ShowPet(); OpenPicker(ItemKind.Food); });
             Add("Play", () => { ShowPet(); PlayNow(); });
@@ -2116,6 +2326,41 @@ namespace TeluzaPets
                     _menu.Close();
                 }
 
+                // ---- the front door: title screen, A to start, power and reset come back to it
+                Step("title shows", () => { ShowMainMenu(); return OnMainMenu && PetCanvas.MenuScreen != null ? "ok" : "missing"; });
+                Step("A starts a run", () =>
+                {
+                    string before = Pet.Name + "/" + Pet.Species;
+                    StartFromMenu();
+                    return OnMainMenu ? "STILL ON MENU" : "hatching " + before + " -> " + Pet.Name + "/" + Pet.Species +
+                        " hatches=" + Pet.Hatches;
+                });
+                await Task.Delay(300);
+                Step("hatch plays", () => PetCanvas.Hatching ? "watching" : "already done");
+                Step("power off", () => { TogglePower(); return PetCanvas.MenuScreen == null ? "dark" : "menu left on"; });
+                Step("power on", () => { TogglePower(); return "on"; });
+
+                Step("death makes a grave", () =>
+                {
+                    Pet.Health = 0.4; Pet.Fullness = 0; Pet.Sick = false;
+                    Pet.LastTickUnix = DateTimeOffset.UtcNow.AddMinutes(-30).ToUnixTimeSeconds();
+                    Pet.Tick(DateTime.UtcNow);
+                    return "dead=" + Pet.Dead + " epitaph=" + Pet.Epitaph;
+                });
+                Step("grave recorded", () =>
+                {
+                    int g = Graves.Count;
+                    OnBuddyDied();
+                    return Graves.Count + " stones (was " + g + "), coins " + Pet.Coins;
+                });
+                Step("new egg by hand", () => { HatchNextBuddy(); return Pet.Name + " " + Pet.StageId + " dead=" + Pet.Dead; });
+
+                Step("reset returns to menu", () =>
+                {
+                    ResetProgress();
+                    return OnMainMenu && Graves.Count == 0 && Bank == 0 ? "ok" : "menu=" + OnMainMenu + " graves=" + Graves.Count + " bank=" + Bank;
+                });
+
                 results.Add("end coins=" + Pet.Coins + " stage=" + Pet.StageId +
                             " sick=" + Pet.Sick + " asleep=" + Pet.Asleep);
                 results.Add("SELFTEST OK");
@@ -2184,6 +2429,26 @@ namespace TeluzaPets
                     return;
                 }
 
+
+                if (_shotTitle)
+                {
+                    string dir = Path.GetDirectoryName(_shotPath) ?? ".";
+                    string baseName = Path.GetFileNameWithoutExtension(_shotPath);
+                    // dev shots show exactly what the player would see: no demo unlock banner
+                    Pet.Achieved.Clear();
+                    ShowMainMenu();
+                    await Task.Delay(900);
+                    CaptureTo(Path.Combine(dir, baseName + "-title.png"));
+                    StartFromMenu();                       // A pressed: the random egg is rolled
+                    Pet.Achieved.Clear();
+                    await Task.Delay(700);
+                    CaptureTo(Path.Combine(dir, baseName + "-hatching.png"));
+                    await Task.Delay(3000);
+                    CaptureTo(Path.Combine(dir, baseName + "-hatched.png"));
+                    _suppressSave = true;
+                    System.Windows.Application.Current.Shutdown();
+                    return;
+                }
 
                 if (_shotGate)
                 {

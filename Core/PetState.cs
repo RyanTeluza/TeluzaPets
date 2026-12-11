@@ -115,9 +115,20 @@ namespace TeluzaPets.Core
             long now = new DateTimeOffset(DateTime.SpecifyKind(utcNow, DateTimeKind.Utc)).ToUnixTimeSeconds();
             if (LastTickUnix <= 0) LastTickUnix = now;
 
-            double delta = Math.Clamp(now - LastTickUnix, 0, 8 * 3600);
+            // 48 hours of catching up, so a weekend away is not a mystery, it is a funeral
+            double delta = Math.Clamp(now - LastTickUnix, 0, 48 * 3600);
             LastTickUnix = now;
             if (delta < 1) return;
+
+            // A long absence is a single tick, but it should feel like all the little ticks that were
+            // missed: the buddy empties the bowl first, then only the starving damage is left.
+            bool catchingUp = delta > 120 && !Asleep;
+            double startHealth = Health;
+            double startFullness = Fullness;
+            bool wasSick = Sick;
+            double skippedDamage = 0;
+            double extraMistakes = 0;
+            double healthBefore = Health;
 
             AgeSeconds += delta;
             double m = delta / 60.0;
@@ -149,13 +160,32 @@ namespace TeluzaPets.Core
                 }
             }
             bool neglected = Fullness < 15 || Hygiene < 15 || Joy < 10;
-            if (Sick) Health -= 0.55 * m;
-            else if (neglected) Health -= 0.30 * m;
+            bool starving = Fullness < 5;
+            // a starving buddy loses health quickly enough that a few careless hours matter
+            if (Sick) { Health -= 0.55 * m; if (catchingUp) skippedDamage += 0.55 * m; }
+            else if (starving) { Health -= 1.2 * m; if (catchingUp) skippedDamage += 1.2 * m; }
+            else if (neglected) { Health -= 0.30 * m; if (catchingUp) skippedDamage += 0.30 * m; }
             else if (Fullness > 50 && Joy > 50 && Hygiene > 50 && Energy > 20) Health += 0.06 * m;
 
             Clamp();
 
-            if (!Sick && !Asleep && Hygiene < 22 && Fullness < 40 &&
+            if (catchingUp && skippedDamage > 0)
+            {
+                // they were alone for a long time: one tick of damage is not their whole story
+                Health = CatchUpHealth(startHealth, startFullness, delta / 60.0, wasSick ? 1 : 0);
+                // the careless hours still count against them
+                if (Health <= 0) extraMistakes += Math.Max(1, Math.Floor((delta / 60.0) / 60.0));
+            }
+
+            if (Health <= 0 && !Dead)
+            {
+                // no food left in the bowl, no light left in the screen
+                DeathReason = Sick ? "sick" : Fullness < 5 ? "hungry" : Hygiene < 10 ? "dirty"
+                    : Joy < 12 ? "lonely" : AgeSeconds > 14 * 24 * 3600 ? "old" : "tired";
+                Starve(now, (int)now);
+            }
+
+            if (!catchingUp && !Sick && !Asleep && Hygiene < 22 && Fullness < 40 &&
                 Random.Shared.NextDouble() < 0.004 * m)
             {
                 Sick = true;
@@ -170,7 +200,72 @@ namespace TeluzaPets.Core
             {
                 CareMistakes++;
                 LastMistakeUnix = now;
+
+                // while the machine sat closed they kept leaving the bowl empty, hour after hour
+                if (catchingUp && (Fullness < 2 || Hygiene < 2))
+                    extraMistakes = Math.Max(0, Math.Floor(delta / 3600.0) - 1);
             }
+            CareMistakes += (int)extraMistakes;
+        }
+
+        // ------------------------------------------------------------------ dying
+        /// <summary>How many hours without food it takes before a starving buddy stops being okay.</summary>
+        public const double StarveHours = 7;
+
+        /// <summary>A buddy that has passed on only keeps company with the gravestone.</summary>
+        public bool Dead { get; set; }
+        public long DiedUnix { get; set; }
+
+        /// <summary>Why they went: hungry, sick, dirty, lonely, old, or just worn out.</summary>
+        public string DeathReason { get; set; } = "";
+
+        /// <summary>The line carved into the stone.</summary>
+        public string Epitaph { get; set; } = "";
+
+        /// <summary>
+        /// Puts this buddy to rest. The care mistakes and the age only decide which set of last
+        /// words fits best.
+        /// </summary>
+        public void Starve(long nowUnix, int seed)
+        {
+            if (Dead) return;
+            Dead = true;
+            DiedUnix = nowUnix;
+            Health = 0;
+            Asleep = false;
+
+            int mistakes = CareMistakes;
+            string reason =
+                Sick ? "sick" :
+                Fullness < 5 ? "hungry" :
+                Hygiene < 10 ? "dirty" :
+                Joy < 12 ? "lonely" :
+                AgeSeconds > 14 * 24 * 3600 ? "old" : "tired";
+
+            DeathReason = reason;
+            Epitaph = GameData.Epitaph(reason, mistakes, AgeSeconds / 3600.0, seed);
+        }
+
+        /// <summary>
+        /// Health after a long absence. The buddy spends their first minutes emptying the bowl, then
+        /// sits at zero food chipping away at their health. This walks that timeline so a weekend
+        /// away reads the same as leaving the machine on for a weekend.
+        /// </summary>
+        private static double CatchUpHealth(double startHealth, double startFullness, double minutes, double sick)
+        {
+            if (minutes <= 0) return startHealth;
+            // while there is still food the buddy holds on at the neglected rate
+            double foodMinutes = Math.Max(0, startFullness) / 0.34;
+            double neglected = Math.Min(minutes, foodMinutes) * 0.30;
+            double afterMinutes = Math.Max(0, minutes - foodMinutes);
+
+            // once starving, health only holds while they are asleep (a nap is not a meal, so it is
+            // counted as awake effort too - one gentle rule is easier to understand than two)
+            double starveRate = sick > 0 ? 0.55 : 1.2;
+            double starved = afterMinutes * starveRate;
+
+            double health = startHealth - neglected - starved;
+            return Math.Max(0, health);
         }
 
         public void Clamp()

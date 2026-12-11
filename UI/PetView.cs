@@ -121,10 +121,63 @@ namespace TeluzaPets.UI
             RefreshTheme();
         }
 
+        // ------------------------------------------------------------------ title screen + hatch
+        /// <summary>The front door drawn on the glass, or null when a buddy is on screen.</summary>
+        public TitleScreen? MenuScreen { get; set; }
+
+        private double _hatchLeft;
+
+
+        /// <summary>A hatch in progress on the glass: the egg wobbles, cracks, and the buddy steps out.</summary>
+        public bool Hatching => _hatchLeft > 0;
+
+        public void ShowMenuScreen()
+        {
+            _parts.Clear();
+            _msgLeft = 0;
+            _hatchLeft = 0;
+            InvalidateVisual();
+        }
+
+        public void ShowPetScreen()
+        {
+            MenuScreen = null;
+            InvalidateVisual();
+        }
+
+        /// <summary>Rolls the hatch animation for the egg that was just picked.</summary>
+        public void PlayHatchAnimation()
+        {
+            MenuScreen = null;
+            _hatchLeft = 3.4;
+            _parts.Clear();
+            InvalidateVisual();
+            Sparkle("#BFF6DD", 10);
+        }
+
         public void Advance(double dt)
         {
             dt = Math.Clamp(dt, 0, 0.12);
             _t += dt;
+
+            if (MenuScreen != null)
+            {
+                MenuScreen.Advance(dt);
+                InvalidateVisual();
+            }
+
+            if (_hatchLeft > 0)
+            {
+                double before = _hatchLeft;
+                _hatchLeft = Math.Max(0, _hatchLeft - dt);
+                // the crack moment gets a little spray of shell bits
+                if (before > 1.5 && _hatchLeft <= 1.5) Sparkle("#FFF6E2", 14);
+                if (_hatchLeft == 0 && before > 0)
+                {
+                    Sparkle("#8CFFC9", 12);
+                }
+                InvalidateVisual();
+            }
 
             // power-down fade: the LCD dims over ~1.4s instead of snapping to black
             double target = _powerOff ? 0 : 1;
@@ -297,6 +350,103 @@ namespace TeluzaPets.UI
             dc.Pop();
         }
 
+        // ------------------------------------------------------------------ the grave
+        /// <summary>
+        /// The little stone that replaces the buddy when they have gone. Carved with who they were,
+        /// how long they lasted, and the last line they left behind.
+        /// </summary>
+        private void DrawGrave(DrawingContext dc, double w, double h, bool night)
+        {
+            double floor = h * 0.78;
+            double cw = w * 0.52, ch = h * 0.42;
+            double cx = w * 0.5, top = floor - ch;
+
+            // a soft mound of earth around the stone
+            dc.DrawEllipse(SolidBrush(Color.FromArgb(80, 0, 0, 0)), null, new Point(cx, floor + 2), cw * 0.78, ch * 0.16);
+
+            // the stone: a rounded slab with a little arched top
+            var stone = new LinearGradientBrush(
+                night ? Color.FromRgb(0x4A, 0x52, 0x5C) : Color.FromRgb(0x7A, 0x84, 0x90),
+                night ? Color.FromRgb(0x2E, 0x35, 0x3E) : Color.FromRgb(0x52, 0x5B, 0x67), 90);
+            stone.Freeze();
+            var slab = new StreamGeometry();
+            using (var g = slab.Open())
+            {
+                g.BeginFigure(new Point(cx - cw / 2, floor), true, true);
+                g.LineTo(new Point(cx - cw / 2, top + ch * 0.22), true, false);
+                g.QuadraticBezierTo(new Point(cx - cw / 2, top), new Point(cx - cw * 0.12, top), true, false);
+                g.QuadraticBezierTo(new Point(cx + cw / 2, top), new Point(cx + cw / 2, top + ch * 0.22), true, false);
+                g.LineTo(new Point(cx + cw / 2, floor), true, false);
+            }
+            slab.Freeze();
+            var outline = new Pen(SolidBrush(night ? Color.FromRgb(0x1A, 0x20, 0x28) : Color.FromRgb(0x3A, 0x42, 0x4C)), 1.2);
+            outline.Freeze();
+            dc.DrawGeometry(stone, outline, slab);
+
+            // a tuft of grass at the foot and a tiny flower
+            for (int i = 0; i < 5; i++)
+            {
+                double gx = cx - cw * 0.5 + i * cw * 0.25 + Math.Sin(i * 1.7) * 3;
+                var pen = new Pen(Hal(night ? "#2E6B52" : "#2F8F68", 220), 1.4);
+                pen.Freeze();
+                dc.DrawLine(pen, new Point(gx, floor + ch * 0.06), new Point(gx + Math.Sin(i) * 2.5, floor - 2 - ch * 0.05));
+            }
+            dc.DrawEllipse(SolidBrush(Color.FromRgb(0xFF, 0xC8, 0x6B)), null, new Point(cx - cw * 0.34, floor - 3), 2.2, 2.2);
+
+            // name and dates, carved in a lighter shade
+            Color ink = night ? Color.FromRgb(0xE6, 0xEE, 0xF4) : Color.FromRgb(0x1B, 0x22, 0x2A);
+            double nameY = top + ch * 0.24;
+            var name = Txt(_pet.Name.Length > 14 ? _pet.Name[..14] : _pet.Name, 13, SolidBrush(ink),
+                FontWeights.Bold, "Segoe UI");
+            name.MaxTextWidth = cw * 0.86;
+            dc.DrawText(name, new Point(cx - name.Width / 2, nameY));
+
+            string age = GameData.FormatAge(_pet.AgeSeconds);
+            var dates = Txt("lived " + age, 8.5, ColorUtil.WithAlpha(ink, 190), FontWeights.Normal, "Segoe UI");
+            dates.MaxTextWidth = cw * 0.86;
+            dc.DrawText(dates, new Point(cx - dates.Width / 2, nameY + 17));
+
+            // last words, wrapped by hand to fit the stone
+            string words = _pet.Epitaph ?? "";
+            double wrapW = cw * 0.78;
+            var lines = new System.Collections.Generic.List<string>();
+            var current = "";
+            foreach (var word in words.Split(' '))
+            {
+                string trial = current.Length == 0 ? word : current + " " + word;
+                var ft = Txt(trial, 8.5, SolidBrush(ink), FontWeights.Normal, "Segoe UI");
+                ft.MaxTextWidth = wrapW;
+                if (ft.Width > wrapW && current.Length > 0)
+                {
+                    lines.Add(current);
+                    current = word;
+                }
+                else current = trial;
+            }
+            if (current.Length > 0) lines.Add(current);
+            if (lines.Count > 4) lines.RemoveRange(4, lines.Count - 4);
+
+            double y = nameY + 30;
+            foreach (var line in lines)
+            {
+                var ft = Txt(line, 8.5, ColorUtil.WithAlpha(ink, 225), FontWeights.Normal, "Segoe UI");
+                ft.MaxTextWidth = wrapW;
+                dc.DrawText(ft, new Point(cx - ft.Width / 2, y));
+                y += 11;
+            }
+
+            // a slow candle glow so the screen never looks switched off
+            double flicker = 0.55 + Math.Sin(_t * 3.1) * 0.12 + Math.Sin(_t * 7.7) * 0.05;
+            var glow = new RadialGradientBrush(
+                Color.FromArgb((byte)(70 * flicker), 0xFF, 0xD1, 0x8A),
+                Color.FromArgb(0, 0, 0, 0));
+            glow.Freeze();
+            dc.DrawEllipse(glow, null, new Point(cx + cw * 0.42, floor - ch * 0.30), ch * 0.30, ch * 0.30);
+            dc.DrawRectangle(SolidBrush(Color.FromRgb(0xF6, 0xF1, 0xE4)), null,
+                new Rect(cx + cw * 0.42 - 2, floor - ch * 0.24, 4, 11));
+            dc.DrawEllipse(SolidBrush(Color.FromRgb(0xFF, 0xE2, 0x8A)), null, new Point(cx + cw * 0.42, floor - ch * 0.26), 1.6, 2.2);
+        }
+
         private static Brush SolidBrush(Color c)
         {
             var b = new SolidColorBrush(c);
@@ -318,17 +468,34 @@ namespace TeluzaPets.UI
                 return;
             }
 
+            // the machine's own front door takes over the whole glass
+            if (MenuScreen != null)
+            {
+                var clip = new RectangleGeometry(new Rect(0, 0, w, h), 18, 18);
+                dc.PushClip(clip);
+                MenuScreen.Draw(dc, w, h);
+                dc.Pop();
+                return;
+            }
+
             var roomClip = new RectangleGeometry(new Rect(0, 0, w, h), 18, 18);
             dc.PushClip(roomClip);
             DrawRoom(dc, w, h, night);
             if (night) DrawStars(dc, w, h);
             dc.Pop();
 
+            if (_pet.Dead)
+            {
+                DrawGrave(dc, w, h, night);
+                DrawFooter(dc, w, h);
+                return;
+            }
+
             if (_settings.ShowBars) DrawBars(dc, w);
 
-            if (_pet.IsEgg)
+            if (_pet.IsEgg || (_hatchLeft > 1.6))
             {
-                DrawEgg(dc, w, h);
+                DrawHatchingEgg(dc, w, h, night);
             }
             else
             {
@@ -359,6 +526,72 @@ namespace TeluzaPets.UI
             DrawFooter(dc, w, h);
         }
 
+
+        /// <summary>The egg on the glass: it wobbles, then cracks, then the buddy steps out of it.</summary>
+        private void DrawHatchingEgg(DrawingContext dc, double w, double h, bool night)
+        {
+            if (_hatchLeft <= 0) { DrawEgg(dc, w, h); return; }
+
+            double progress = 1 - _hatchLeft / 3.4;              // 0 at the start, 1 when done
+            double cx = w * 0.5, cy = h * 0.52;
+            double size = PetSize(w, h) * 1.15;
+
+            // the wobble gets wilder the closer it gets
+            double shake = Math.Sin(_t * (6 + progress * 16)) * (1.5 + progress * 5);
+            dc.PushTransform(new TranslateTransform(shake, 0));
+
+            // the shell
+            var shell = new LinearGradientBrush(Color.FromRgb(0xFF, 0xF6, 0xE2), Color.FromRgb(0xEC, 0xFF, 0xF4), 90);
+            shell.Freeze();
+            dc.DrawEllipse(shell, null, new Point(cx, cy), size * 0.42, size * 0.55);
+
+            // cracks, growing with progress
+            // jagged cracks: a few short zig-zags spreading out from the middle
+            var crack = new Pen(new SolidColorBrush(Color.FromArgb((byte)(170 + 80 * progress), 0x2E, 0x4A, 0x3C)), 1.6);
+            crack.Freeze();
+            int cracks = (int)Math.Ceiling(progress * 4);
+            for (int i = 0; i < cracks; i++)
+            {
+                double a = i * 1.9 + 0.4;
+                double px = cx + Math.Cos(a) * size * 0.05;
+                double py = cy + Math.Sin(a) * size * 0.05;
+                var figure = new StreamGeometry();
+                using (var g = figure.Open())
+                {
+                    g.BeginFigure(new Point(px, py), false, false);
+                    double len = size * (0.16 + progress * 0.20);
+                    for (int step = 1; step <= 4; step++)
+                    {
+                        double wobble = (step % 2 == 0 ? 0.25 : -0.25);
+                        double ang = a + wobble;
+                        g.LineTo(new Point(px + Math.Cos(ang) * len * step / 4, py + Math.Sin(ang) * len * step / 4 * 1.5), true, false);
+                    }
+                }
+                figure.Freeze();
+                dc.DrawGeometry(null, crack, figure);
+            }
+
+            // near the end the lid lifts and the buddy peeks out
+            if (progress > 0.72)
+            {
+                double lift = (progress - 0.72) / 0.28;
+                dc.PushOpacity(Math.Min(1, lift * 1.4));
+                DrawPet(dc, w, h, night);
+                dc.Pop();
+            }
+            else
+            {
+                // the shell shakes harder and a bright seam glows along the middle
+                var seam = new Pen(new SolidColorBrush(Color.FromArgb((byte)(180 * progress), 0x8C, 0xFF, 0xC9)), 2);
+                seam.Freeze();
+                dc.DrawLine(seam, new Point(cx - size * 0.34, cy), new Point(cx + size * 0.34, cy));
+            }
+
+            dc.Pop();
+
+            var hint = Txt("it's coming...", Math.Min(w * 0.05, 11), ColorUtil.WithAlpha(Color.FromRgb(0xBF, 0xF6, 0xDD), 200), FontWeights.SemiBold, "Consolas");
+            dc.DrawText(hint, new Point(w / 2 - hint.Width / 2, h * 0.86));
+        }
 
         // ------------------------------------------------------------------ rooms
         /// <summary>Which room the buddy lives in: painted behind everything else on the LCD.</summary>
@@ -1443,14 +1676,16 @@ namespace TeluzaPets.UI
         {
             var mint = ColorUtil.Parse("#BFF6DD", Colors.White);
             string name = _pet.Name.Length > 10 ? _pet.Name[..10] : _pet.Name;
-            string left = name.ToUpperInvariant() + " \u00B7 " + _pet.StageName.ToUpperInvariant();
+            string left = _pet.Dead
+                ? name.ToUpperInvariant() + " \u00B7 " + "RESTING".ToUpperInvariant()
+                : name.ToUpperInvariant() + " \u00B7 " + _pet.StageName.ToUpperInvariant();
 
             var ftLeft = Txt(left, 8, ColorUtil.WithAlpha(mint, 190), FontWeights.Bold);
             dc.DrawText(ftLeft, new Point(12, h - 15));
 
             // a small job tag floats above the name, so you can see the buddy is at work
             var job = GameData.JobOf(_pet.JobId);
-            if (job != null && GameData.CanWork(_pet.StageId))
+            if (job != null && !_pet.Dead && GameData.CanWork(_pet.StageId))
             {
                 bool sleeping = _pet.Asleep;
                 string tag = job.Icon + "  " + job.Name.ToUpperInvariant();

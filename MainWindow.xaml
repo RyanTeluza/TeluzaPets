@@ -51,6 +51,9 @@
                         <Grid>
                             <ui:PetView x:Name="PetCanvas" />
 
+                            <!-- grave dirt and grass, drawn over the glass when a buddy has gone -->
+                            <ui:GraveOverlay x:Name="Grave" IsHitTestVisible="False" Visibility="Collapsed" />
+
                             <!-- snack arcade, opened from the corner button -->
                             <Border x:Name="ArcadePanel" Visibility="Collapsed" Background="#F207130D"
                                     Margin="1" CornerRadius="17">
@@ -126,6 +129,32 @@
                     <Ellipse Width="5" Height="5" Margin="6,1,0,0" VerticalAlignment="Center"
                              Stroke="#8AB5CEC8" StrokeThickness="1" />
                 </StackPanel>
+
+                <!-- when the buddy is gone: one big sticker to welcome the next egg -->
+                <Button x:Name="NextEggButton" Grid.Row="2" Visibility="Collapsed" Click="OnNextEggClick"
+                        HorizontalAlignment="Center" VerticalAlignment="Center" Margin="34,0" Padding="14,9"
+                        Background="#F20B1A15" BorderBrush="#8CD8B486" BorderThickness="1"
+                        ToolTip="A new egg, hatched beside the stone">
+                    <Button.Template>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="Shell" CornerRadius="12" Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1"
+                                    Padding="{TemplateBinding Padding}">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Shell" Property="Background" Value="#F2163A2C" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Button.Template>
+                    <StackPanel>
+                        <TextBlock Text="&#x25C9;" FontSize="15" Foreground="#BFF6DD" HorizontalAlignment="Center" />
+                        <TextBlock Text="HATCH A NEW EGG" FontFamily="Consolas" FontWeight="Bold" FontSize="8"
+                                   Foreground="#BFF6DD" HorizontalAlignment="Center" Margin="0,3,0,0" />
+                    </StackPanel>
+                </Button>
 
                 <!-- buttons -->
                 <Grid x:Name="ButtonRow" Grid.Row="2" VerticalAlignment="Bottom" Margin="46,0,46,16">

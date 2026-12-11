@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
 
@@ -69,6 +70,30 @@ namespace TeluzaPets.Core
 
         /// <summary>False when the device was switched off; it comes back up that way.</summary>
         public bool Powered { get; set; } = true;
+
+        /// <summary>The buddies that grew up and moved out. Their wages land here, not in a pet's pocket.</summary>
+        public int Bank { get; set; }
+
+        /// <summary>Every buddy that has passed on, newest last, keeping the words on their stone.</summary>
+        public List<GraveRecord> Graves { get; set; } = new();
+
+        /// <summary>
+        /// Everything that would start over: buddies, coins, homes, gardens, worlds. "Continue" keeps this.
+        /// </summary>
+        public int RunSlot { get; set; }
+    }
+
+    /// <summary>One gravestone in the garden behind the machine.</summary>
+    public sealed class GraveRecord
+    {
+        public string Name { get; set; } = "";
+        public string Species { get; set; } = "mochi";
+        public string Variant { get; set; } = "natural";
+        public long DiedUnix { get; set; }
+        public long AgeSeconds { get; set; }
+        public string Reason { get; set; } = "";
+        public string Epitaph { get; set; } = "";
+        public bool Remembered { get; set; }
     }
 
     public static class SaveManager
@@ -117,6 +142,7 @@ namespace TeluzaPets.Core
                         file.Pet.TriedVariants ??= new();
                         file.Pet.RaisedSpecies ??= new();
                         file.Pet.OwnedRooms ??= new();
+                        file.Graves ??= new();
                         if (string.IsNullOrWhiteSpace(file.Settings.Room)) file.Settings.Room = "room_meadow";
                         if (string.IsNullOrWhiteSpace(file.Pet.Variant)) file.Pet.Variant = "natural";
                         file.Settings.Normalize();

@@ -306,6 +306,95 @@ namespace TeluzaPets.Core
             return Items.Where(i => i.Kind == ItemKind.Decor);
         }
 
+        // ------------------------------------------------------------------ last words
+        /// <summary>
+        /// A line for the stone. The same buddy picks the same line forever (<paramref name="seed"/>),
+        /// so a grave found while scrolling back through the garden never changes its words.
+        /// </summary>
+        public static string Epitaph(string reason, int careMistakes, double ageHours, int seed)
+        {
+            var lines = reason switch
+            {
+                "hungry" => HungryLines,
+                "sick" => SickLines,
+                "dirty" => DirtyLines,
+                "lonely" => LonelyLines,
+                "old" => OldLines,
+                _ => TiredLines
+            };
+            string line = lines[Math.Abs(seed) % lines.Count];
+            if (careMistakes >= 12 || ageHours < 6)
+            {
+                string[] extra = reason switch
+                {
+                    "hungry" => new[] { "The bowl was never empty in their dreams.", "At least the treats were nice to look at.", "They kept saying your name between the hunger pains." },
+                    "sick" => new[] { "A little medicine would have gone a long way.", "Sniffles turn into something else, eventually." },
+                    "dirty" => new[] { "Bubbles were always one klick away.", "They smelled like care instructions nobody read." },
+                    _ => new[] { "No one noticed the little hands waving.", "Silence was their favourite, and then their only, companion." }
+                };
+                if (careMistakes >= 12) line = extra[0];
+                else if (ageHours < 6) line = extra[1];
+            }
+            return line;
+        }
+
+        private static readonly List<string> HungryLines = new()
+        {
+            "Why did you let me starve?",
+            "I waited by the bowl. The bowl waited for you.",
+            "You fed the arcade more than me.",
+            "In my last hour I dreamt of a single berry.",
+            "The snacks were right there. Right. There.",
+            "My tummy grumbled until it stopped.",
+            "Gone. Like the last fry in the bag.",
+            "R.I.P. - Really In Pursuit of dinner.",
+            "Tell my kibble I loved it.",
+            "Left on read by the dinner bell."
+        };
+
+        private static readonly List<string> SickLines = new()
+        {
+            "You knew I was sick.",
+            "The medicine sat in the bag, brand new.",
+            "I sneezed. You laughed. I went.",
+            "Fever dreams of better vet visits.",
+            "A hero that let it all burn.",
+            "Here lies a cough that never got treated."
+        };
+
+        private static readonly List<string> DirtyLines = new()
+        {
+            "You never flicked the bubbles on. Bubbles, honestly.",
+            "Grubby, unrecognizable, at peace.",
+            "I asked for a scrub seven times.",
+            "Bath time was one button. One.",
+            "Dirt found a home. So did I."
+        };
+
+        private static readonly List<string> LonelyLines = new()
+        {
+            "You left for a while. I stopped waiting.",
+            "All that remained was dust and a couple of app notifications.",
+            "Play was on the B button. B for Bye.",
+            "I watched the door until the door stopped mattering.",
+            "R.I.P. - Really Ignored Poorly."
+        };
+
+        private static readonly List<string> OldLines = new()
+        {
+            "A long and happy life, until the stats took you.",
+            "They were old. They were tired. They were loved.",
+            "Gone the way all tiny screen buddies go: at 100% battery.",
+            "Survived a thousand naps. Died on the thousand-and-first stat drop."
+        };
+
+        private static readonly List<string> TiredLines = new()
+        {
+            "Too tired to even complain.",
+            "They gave it a heroic try, they really did.",
+            "R.I.P. - Resting Is Perpetual."
+        };
+
         public static string FormatAge(double seconds)
         {
             var t = TimeSpan.FromSeconds(Math.Max(0, seconds));

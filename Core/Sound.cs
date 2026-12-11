@@ -44,6 +44,8 @@ namespace TeluzaPets.Core
             ["achieve"] = new[] { (880.0, 65.0), (1174.7, 65.0), (1568.0, 65.0), (2093.0, 130.0), (2637.0, 140.0) },
             ["bubble"] = new[] { (2217.5, 26.0), (2637.0, 26.0), (3136.0, 42.0) },
             ["hatch"] = new[] { (1046.5, 45.0), (1318.5, 45.0), (1760.0, 55.0), (2093.0, 110.0) },
+            // a slow, low bell for a buddy who has gone. soft on purpose, nothing scary
+            ["sad"] = new[] { (659.3, 220.0), (523.3, 240.0), (440.0, 260.0), (392.0, 520.0) },
             ["win"] = new[] { (1046.5, 75.0), (1318.5, 75.0), (1568.0, 75.0), (2093.0, 220.0) },
             ["lose"] = new[] { (523.3, 85.0), (440.0, 85.0), (349.2, 160.0) },
             ["flip"] = new[] { (880.0, 36.0), (1174.7, 36.0) },
@@ -51,7 +53,7 @@ namespace TeluzaPets.Core
         };
 
         /// <summary>Voices that should stay flat and serious.</summary>
-        private static readonly HashSet<string> Plain = new() { "error", "lose" };
+        private static readonly HashSet<string> Plain = new() { "error", "lose", "sad" };
 
         private static readonly Dictionary<string, byte[]> Cache = new();
 

@@ -1795,7 +1795,7 @@ namespace TeluzaPets
                 Text = Core.MiniGame.HintOf(cab),
                 FontSize = 6.5,
                 TextWrapping = TextWrapping.Wrap,
-                Width = 62,
+                Width = 56,
                 Margin = new Thickness(0, 3, 0, 4),
                 Foreground = new SolidColorBrush(ColorUtil.Parse("#6E9A85")),
             });
@@ -1810,7 +1810,7 @@ namespace TeluzaPets
                 FontFamily = new FontFamily("Consolas"),
                 FontSize = 6.5,
                 TextWrapping = TextWrapping.Wrap,
-                Width = 62,
+                Width = 56,
                 Foreground = new SolidColorBrush(ColorUtil.Parse(plays == 0 ? "#4E7A64" : "#FFD166")),
             });
             stack.Children.Add(new TextBlock
@@ -1825,9 +1825,10 @@ namespace TeluzaPets
             {
                 Content = stack,
                 Style = (Style)FindResource("LcdTile"),
-                Width = 74,
-                Height = 78,
-                Margin = new Thickness(0, 0, 5, 5),
+                // three tiles across the LCD, so all six cabinets are visible without scrolling
+                Width = 66,
+                Height = 74,
+                Margin = new Thickness(0, 0, 4, 4),
                 Padding = new Thickness(5, 5, 5, 5),
                 HorizontalContentAlignment = HorizontalAlignment.Left,
                 Tag = cab,

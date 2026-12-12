@@ -3,7 +3,7 @@ Teluza Pets %VER%
 ### What's new in this version
 
 - **Two new arcade cabinets.** *Bumper Bounce* keeps a little pod flying through a scrolling wall of gaps, and *Beat Drop* is a three-lane rhythm game where late taps cost a heart. Both pay out coins like the rest of the arcade.
-- **An achievement for every cabinet.** Each machine now has its own badge once you have played it five times, plus **Arcade Owner** for having a go on all six (50 coins).
+- **An achievement for every cabinet.** Each machine now has its own badge once you have played it five times, plus **Arcade Owner** for having a go on all six (50 coins). The cabinet menu was tightened up so all six machines fit on the screen at once instead of hiding two behind a scrollbar.
 - **A model plate on the case.** The top of the shell is engraved `TP-64 HANDHELD` instead of repeating the name a third time on the start screen.
 - **Bumper Bounce plays fairly now.** Two real bugs made it impossible to win: a single flap lifted the pod further than the gap it had to fit through, and the walls arrived so close together that you had to thread two gaps at once. The flap is now a nudge instead of a launch, and the walls are spaced so you clear one before the next.
 - **The sound sliders now do what they say.** The music and effects sliders were each being scaled twice, so dragging music down to 50% actually gave about 40%, and lower settings sank faster than the slider showed. Both sliders now measure exactly on their curve (100% = full, 50% = half, 25% = a quarter).

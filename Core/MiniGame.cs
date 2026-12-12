@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Windows.Input;
 using System.Windows.Media;
 using TeluzaPets.UI;
@@ -32,13 +33,14 @@ namespace TeluzaPets.Core
         public string Game { get; set; } = "snack";
 
         /// <summary>The cabinets, in the order the machine cycles through them.</summary>
-        public static readonly string[] Games = { "snack", "gems", "coffee" };
+        public static readonly string[] Games = { "snack", "gems", "coffee", "truck" };
 
         /// <summary>The name shown on the cabinet marquee.</summary>
         public static string TitleOf(string game) => game switch
         {
             "gems" => "STAR SWEEP",
             "coffee" => "COFFEE DODGE",
+            "truck" => "FOOD TRUCK",
             _ => "SNACK CATCH"
         };
 
@@ -47,6 +49,7 @@ namespace TeluzaPets.Core
         {
             "gems" => "sweep up every star: they all count",
             "coffee" => "keep clear of the cups, they bite",
+            "truck" => "serve the order before the patience runs out",
             _ => "move to catch the treats"
         };
 
@@ -67,10 +70,11 @@ namespace TeluzaPets.Core
         {
             "gems" => Score + (Perfect ? 12 : 0),
             "coffee" => 8 + (Perfect ? 10 : 0),
+            "truck" => Score * 2 + (Perfect ? 14 : 0),
             _ => Score + (Perfect ? 9 : 0)
         };
 
-        public int Joy => 6 + Score * 2 + (Perfect ? 8 : 0);
+        public int Joy => 6 + Score * (Game == "truck" ? 1 : 2) + (Perfect ? 8 : 0);
 
         private readonly Random _rnd = new();
         private readonly List<string> _log = new();
@@ -83,6 +87,7 @@ namespace TeluzaPets.Core
 
             if (Game == "gems") { UpdateGems(dt); return; }
             if (Game == "coffee") { UpdateCoffee(dt); return; }
+            if (Game == "truck") { UpdateTruck(dt); return; }
             Left -= dt;
             _spawn -= dt;
 
@@ -137,6 +142,94 @@ namespace TeluzaPets.Core
             Drops.RemoveAll(d => d.Sparkle <= 0 && d.Popped);
 
             if (Left <= 0) Over = true;
+        }
+
+// ---------------------------------------------------------------- Food Truck
+        /// <summary>The dishes the truck serves, in the order the kitchen shows them.</summary>
+        public static readonly string[] Dishes = { "burger", "fries", "shake" };
+
+        /// <summary>A customer queueing at the counter with an order and a patience meter.</summary>
+        public sealed class Customer
+        {
+            public string Want = "burger";
+            public double Patience = 1;     // 1 -> 0, order goes cold at 0
+            public double Age;              // seconds in the queue, for the walk-in slide
+            public string Mood = "ok";      // ok | cross | served
+            public double Served;           // seconds since served, for the pop
+        }
+
+        public List<Customer> Customers { get; } = new();
+
+        /// <summary>Which dish the cook has in hand; set by the A/B/C buttons.</summary>
+        public string Plating { get; set; } = "burger";
+
+        /// <summary>How many orders were served down the counter.</summary>
+        public int Served { get; private set; }
+
+        private double _arrive;
+        private const int CounterSlots = 3;
+
+        private void UpdateTruck(double dt)
+        {
+            Left -= dt;
+            _arrive -= dt;
+
+            // customers walk in faster as the shift goes on, but never past three at the counter
+            double rush = 1 - Left / FrameSeconds;
+            if (_arrive <= 0 && Left > 0.8 && Customers.Count(c => c.Mood == "ok") < CounterSlots)
+            {
+                _arrive = Math.Max(0.85, 2.3 - rush * 1.2);
+                Customers.Add(new Customer
+                {
+                    Want = Dishes[_rnd.Next(Dishes.Length)],
+                    Patience = 1
+                });
+                _log.Add("in");
+            }
+
+            // patience drains faster in the lunch rush
+            double drain = 0.055 + rush * 0.055;
+            for (int i = Customers.Count - 1; i >= 0; i--)
+            {
+                var c = Customers[i];
+                c.Age += dt;
+
+                if (c.Mood == "served")
+                {
+                    c.Served += dt;
+                    if (c.Served > 0.9) Customers.RemoveAt(i);
+                    continue;
+                }
+
+                c.Patience -= dt * drain;
+                if (c.Patience <= 0)
+                {
+                    // walked off hungry: the queue loses a heart, not a coin
+                    c.Mood = "cross";
+                    c.Served = 0;
+                    Hearts--;
+                    _log.Add("-cold");
+                    if (Hearts <= 0) Over = true;
+                }
+            }
+
+            if (Left <= 0) Over = true;
+        }
+
+        /// <summary>The A/B/C buttons plate a dish; the front of the queue takes it if it matches.</summary>
+        public bool Plate(string dish)
+        {
+            if (Over) return false;
+            Plating = dish;
+            var first = Customers.FirstOrDefault(c => c.Mood == "ok");
+            if (first == null || first.Want != dish) { _log.Add("miss"); return false; }
+
+            first.Mood = "served";
+            first.Served = 0;
+            Served++;
+            Score++;
+            _log.Add("+" + dish);
+            return true;
         }
 
         /// <summary>

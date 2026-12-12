@@ -386,7 +386,12 @@ namespace TeluzaPets.UI
                 double hue = StarField.Hue[i];
 
                 // each fibre twinkles on its own slow clock, never the whole roof in step
-                power *= 0.88 + 0.12 * Math.Sin(_blinkClock * (0.5 + StarField.B[i] * 0.8) + i * 1.73);
+                double drift = 0.78 + 0.22 * Math.Sin(_blinkClock * (0.35 + StarField.B[i] * 0.55) + i * 1.73);
+                // and now and then one fibre fires a short bright glint, so the roof sparkles at random
+                double rate = 0.10 + StarField.B[i] * 0.42;
+                double phase = (_blinkClock * rate + i * 0.61803398875) % 1.0;
+                double glint = phase < 0.10 ? Math.Sin(phase / 0.10 * Math.PI) : 0.0;
+                power *= drift + glint * (0.85 + StarField.B[i] * 1.5);
 
                 // warm drift: positive hue toward warm white, negative toward ice
                 byte r = (byte)Math.Clamp(255 - hue * 26, 205, 255);
@@ -535,7 +540,8 @@ namespace TeluzaPets.UI
             dc.DrawGeometry(null, new Pen(rimPen, 1.6), rim);
             dc.DrawGeometry(null, new Pen(Solid(30, 255, 255, 255), 1), Egg(w, h, 4.0, 138, 100));
 
-            // one long polished highlight, as on lacquered plastic
+            // the glass lies over the whole face, top shoulder included, so the board and its
+            // chip read as being under one continuous piece of material
             dc.PushClip(rim);
             var sheen = new LinearGradientBrush(Color.FromArgb(0, 255, 255, 255), Color.FromArgb(24, 245, 255, 255), 0);
             sheen.GradientStops.Add(new GradientStop(Color.FromArgb(0, 255, 255, 255), 0));
@@ -543,8 +549,21 @@ namespace TeluzaPets.UI
             sheen.GradientStops.Add(new GradientStop(Color.FromArgb(0, 255, 255, 255), 1));
             sheen.Freeze();
             dc.PushTransform(new RotateTransform(-38, w * 0.28, h * 0.08));
-            dc.DrawRoundedRectangle(sheen, null, new Rect(-w * 0.30, -h * 0.06, w * 0.95, h * 0.20), 40, 40);
+            dc.DrawRoundedRectangle(sheen, null, new Rect(-w * 0.42, -h * 0.34, w * 1.60, h * 1.30), 40, 40);
             dc.Pop();
+
+            // a soft reflection pooling down the face, so nothing below the screen looks bare
+            var cover = new LinearGradientBrush(Color.FromArgb(0, 236, 250, 255), Color.FromArgb(16, 236, 250, 255), 90);
+            cover.GradientStops.Add(new GradientStop(Color.FromArgb(10, 236, 250, 255), 0));
+            cover.GradientStops.Add(new GradientStop(Color.FromArgb(9, 236, 250, 255), 0.52));
+            cover.GradientStops.Add(new GradientStop(Color.FromArgb(2, 236, 250, 255), 0.80));
+            cover.GradientStops.Add(new GradientStop(Color.FromArgb(0, 236, 250, 255), 1));
+            cover.Freeze();
+            dc.DrawGeometry(cover, null, rim);
+
+            // the crisp edge where the material ends, following the rim
+            var edge = Solid(34, 226, 245, 250);
+            dc.DrawGeometry(null, new Pen(edge, 1.4), Egg(w, h, 1.2, 141, 103));
             dc.Pop();
         }
 
@@ -576,9 +595,9 @@ namespace TeluzaPets.UI
 
             // ---- main chip in the gap under the screen
             double cx = w * 0.50;
-            double cy = h * 0.626;
-            double cw = w * 0.205;
-            double ch = h * 0.066;
+            double cy = h * 0.688;
+            double cw = w * 0.185;
+            double ch = h * 0.048;
 
             for (int i = 0; i < 8; i++)
             {

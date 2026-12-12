@@ -1155,10 +1155,19 @@ namespace TeluzaPets
             HatchNextBuddy();
         }
 
+/// <summary>While the Food Truck cabinet is running, A/B/C plate a dish instead of pet care.</summary>
+        private bool ArcadeEatsPress()
+        {
+            if (!_arcadeRunning || _arcade.Game != "truck") return false;
+            Sound.Play("tap", SoundOn);
+            return true;
+        }
+
         private void OnFeedClick(object sender, RoutedEventArgs e)
         {
             // on the front door the A button is "start"
             if (_gateOpen) { Sound.Play("click", SoundOn); StartFromMenu(); return; }
+            if (ArcadeEatsPress()) { _arcade.Plate("burger"); Arcade.Bind(_arcade); return; }
             if (Hatching) return;               // let the egg finish hatching first
             Sound.Play("click", SoundOn);
             if (Pet.Dead) { PetCanvas.ShowMessage("Nothing on this screen needs feeding now.", 3); return; }
@@ -1173,7 +1182,9 @@ namespace TeluzaPets
             Sound.Play("click", SoundOn);
             if (Pet.IsEgg) { PetCanvas.ShowMessage("Too soon to play \u2014 let it hatch.", 3); return; }
             if (Pet.Asleep) { PetCanvas.ShowMessage("Shh \u2014 sleeping.", 2.5); return; }
-            if (Pet.Energy < 8) { PetCanvas.ShowMessage("Too tired to play. Try a nap.", 3); Sound.Play("error", SoundOn); return; }            var toy = OwnedToys().OrderByDescending(i => i.Joy).FirstOrDefault();
+            if (ArcadeEatsPress()) { _arcade.Plate("fries"); Arcade.Bind(_arcade); return; }
+            if (Pet.Energy < 8) { PetCanvas.ShowMessage("Too tired to play. Try a nap.", 3); Sound.Play("error", SoundOn); return; }
+            var toy = OwnedToys().OrderByDescending(i => i.Joy).FirstOrDefault();
             string msg;
             if (toy != null)
             {
@@ -1310,6 +1321,7 @@ namespace TeluzaPets
 
         private void OnMenuClick(object sender, RoutedEventArgs e)
         {
+            if (ArcadeEatsPress()) { _arcade.Plate("shake"); Arcade.Bind(_arcade); return; }
             Sound.Play("click", SoundOn);
             if (_gateOpen)
             {
@@ -2687,6 +2699,40 @@ namespace TeluzaPets
                 if (_arcade.Over) FinishArcade();
             }
             await Task.Delay(200);
+
+            // every cabinet has to run a full round on its own rules
+            foreach (string cab in Core.MiniGame.Games)
+            {
+                var g = new Core.MiniGame { Game = cab };
+                g.Play();
+                for (int i = 0; i < 1400 && !g.Over; i++)
+                {
+                    g.Update(0.05);
+                    if (cab == "truck")
+                    {
+                        // wait on the counter, then serve whatever the queue is asking for
+                        var first = g.Customers.FirstOrDefault(c => c.Mood == "ok");
+                        if (first != null) g.Plate(first.Want);
+                    }
+                }
+                Check("cabinet " + cab + " plays and ends", g.Over,
+                    "score=" + g.Score + " coins=" + g.Coins + " hearts=" + g.Hearts +
+                    (cab == "truck" ? " served=" + g.Served : ""));
+            }
+
+            // and the food truck only pays for the dish that was actually ordered
+            var tv = new Core.MiniGame { Game = "truck" };
+            tv.Play();
+            for (int i = 0; i < 40; i++) tv.Update(0.05);
+            var want = tv.Customers.First(c => c.Mood == "ok").Want;
+            string wrong = Core.MiniGame.Dishes.First(d => d != want);
+            bool missCounted = tv.Plate(wrong);
+            bool hitCounted = tv.Plate(want);
+            Check("food truck takes only the right dish",
+                !missCounted && hitCounted && tv.Served == 1,
+                "wrong=" + wrong + "->" + (missCounted ? "served" : "refused") +
+                " right=" + want + "->" + (hitCounted ? "served" : "refused") + " served=" + tv.Served);
+
             Check("arcade pays out", Pet.Coins >= ac0 && Pet.MiniGames == mini0 + 1,
                 "coins " + ac0 + "->" + Pet.Coins + " games " + mini0 + "->" + Pet.MiniGames +
                 " score=" + _arcade.Score + " best=" + Pet.BestScore);

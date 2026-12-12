@@ -190,6 +190,10 @@ namespace TeluzaPets
                     _pendingUpdate = await Core.Updater.FetchLatestAsync();
                     InstallUpdateButton.Content = "Update to " + (_pendingUpdate?.Version ?? "the newest build");
                     InstallUpdateButton.Visibility = Visibility.Visible;
+                    // say it before the download, not after their antivirus already spoke
+                    UpdateStatusText.Text = message + "\n\nIf your antivirus warns while this downloads, it is a false positive: " +
+                        "it judges the new file, which no scanner has seen before, not what actually changed. " +
+                        "See the note below for how to let it through.";
                 }
             }
             catch (Exception ex)

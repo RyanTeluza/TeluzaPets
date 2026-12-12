@@ -110,6 +110,24 @@
                                            TextWrapping="Wrap"
                                            Text="The game looks for new versions on its own when it starts. It never installs anything without this button." />
 
+                                <Border Background="{StaticResource PanelBrush}" CornerRadius="10" Padding="10"
+                                        Margin="0,10,0,0" BorderBrush="{StaticResource WarnBrush}" BorderThickness="1">
+                                    <StackPanel>
+                                        <TextBlock Text="IF YOUR ANTIVIRUS FLAGS AN UPDATE" FontSize="10.5"
+                                                   FontFamily="Consolas" FontWeight="Bold"
+                                                   Foreground="{StaticResource WarnBrush}" TextWrapping="Wrap" />
+                                        <TextBlock Margin="0,5,0,0" FontSize="10.5" Foreground="{StaticResource MutedBrush}"
+                                                   TextWrapping="Wrap"
+                                                   Text="It is a false positive, and it can happen on this very button. Antivirus apps judge the downloaded file, not the release notes, so the warning can appear before you have read anything about what changed." />
+                                        <TextBlock Margin="0,5,0,0" FontSize="10.5" Foreground="{StaticResource MutedBrush}"
+                                                   TextWrapping="Wrap"
+                                                   Text="The scanner is guessing from a machine-learning model, not matching a virus. Every new build is a file it has never seen before, and an unsigned app downloaded from the internet looks the same to it as something harmful." />
+                                        <TextBlock Margin="0,5,0,0" FontSize="10.5" Foreground="{StaticResource MutedBrush}"
+                                                   TextWrapping="Wrap"
+                                                   Text="If that happens: let your antivirus put the file in quarantine, restore it from there, and allow this folder (in Malwarebytes: Settings &gt; Allow List &gt; Add folder &gt; Exclude from all detections). The game itself is open source, so you can always build it yourself instead." />
+                                    </StackPanel>
+                                </Border>
+
                                 <TextBlock Text="HOW TO CARE" Style="{StaticResource SectionLabel}" />
                                 <TextBlock TextWrapping="Wrap" FontSize="11.5" LineHeight="18"
                                            Foreground="{StaticResource MutedBrush}"

@@ -87,15 +87,18 @@ if errorlevel 1 goto fail
 rem ------------------------------------------------------------------ release
 gh release view "v%VER%" --repo %REPO% >nul 2>nul
 if not errorlevel 1 goto release_exists
-gh release create "v%VER%" --repo %REPO% --title "Teluza Pets %VER%" --notes "Teluza Pets %VER%"
+gh release create "v%VER%" --repo %REPO% --title "Teluza Pets %VER%" --notes ""
 goto upload
 :release_exists
 echo Release v%VER% exists, replacing its files...
 gh release delete "v%VER%" --repo %REPO% --yes --cleanup-tag >nul 2>nul
-gh release create "v%VER%" --repo %REPO% --title "Teluza Pets %VER%" --notes "Teluza Pets %VER%"
+gh release create "v%VER%" --repo %REPO% --title "Teluza Pets %VER%" --notes ""
 :upload
 if errorlevel 1 goto fail
 gh release upload "v%VER%" "%RELEASE%\TeluzaPets-%VER%.zip" "%RELEASE%\latest.json" --repo %REPO% --clobber
+if errorlevel 1 goto fail
+powershell -NoProfile -Command "(Get-Content 'docs\release-notes.md' -Raw) -replace '%%VER%%','%VER%' | Set-Content '%RELEASE%\notes.md' -Encoding utf8"
+gh release edit "v%VER%" --repo %REPO% --notes-file "%RELEASE%\notes.md"
 if errorlevel 1 goto fail
 
 echo.

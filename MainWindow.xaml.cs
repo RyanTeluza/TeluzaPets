@@ -2245,6 +2245,42 @@ namespace TeluzaPets
                 await Task.Delay(700);
                 results.Add("start " + Pet.Name + " " + Pet.StageId + " coins=" + Pet.Coins);
 
+                // the music slider must keep the tune audible as it comes down, not fade it to nothing
+                Step("music levels", () =>
+                {
+                    var mix = new Sound.Mix { Effects = true, EffectsVolume = 0.7, MusicVolume = 0.6, Muted = false };
+                    Sound.Apply(mix);
+                    Sound.StartMusic("screen-music");
+                    var peaks = new List<string>();
+                    bool ok = true;
+                    double last = double.MaxValue;
+                    foreach (var lvl in new[] { 0.6, 0.5, 0.4, 0.3, 0.2, 0.1 })
+                    {
+                        mix.MusicVolume = lvl;
+                        Sound.Apply(mix);
+                        double got = Sound.LivePeak;
+                        if (got <= 0.001) ok = false;                 // went silent
+                        if (got > last + 1e-4) ok = false;            // rose while lowering
+                        last = got;
+                        peaks.Add(lvl.ToString("0.0") + "=" + got.ToString("0.000"));
+                    }
+                    Check("music fading stays audible and monotonic", ok, string.Join(" ", peaks));
+
+                    // the same through mute: silent while muted, back at level when unmuted
+                    mix.MusicVolume = 0.5;
+                    Sound.Apply(mix);                       // sets the 0.5 level first
+                    mix.Muted = true;
+                    Sound.Apply(mix);
+                    double silent = Sound.LivePeak;
+                    mix.Muted = false;
+                    Sound.Apply(mix);
+                    double back = Sound.LivePeak;
+                    bool muteOk = back > 0.15 && back < 0.45;      // 0.5 * 0.7 = 0.35 of full scale
+                    Check("unmuting brings the tune back at its level", muteOk,
+                        "muted=" + silent.ToString("0.000") + " restored=" + back.ToString("0.000"));
+                    return "levels " + string.Join(" ", peaks);
+                });
+
                 Step("feed berry", () => UseItem("berry"));
                 Step("play", () => { PlayNow(); return Pet.Plays + " plays"; });
                 Step("clean", () => DoClean());

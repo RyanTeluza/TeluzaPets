@@ -92,9 +92,14 @@ namespace TeluzaPets.Core
         /// <summary>Clean samples of the playing loop, so its volume can change without a re-render.</summary>
         private static short[]? _musicRaw;
         private static string _liveKey = "";
+        private static double _liveLevel;
 
-        /// <summary>Remembers a rendered loop's clean samples and its loudest one.</summary>
-        private static void RememberRaw(byte[] wav, string key)
+        /// <summary>
+        /// Remembers a rendered loop's samples at full scale, so any level can be cut from them.
+        /// The buffer handed in has already been scaled by its render level; dividing that back out
+        /// here is what stops the level from being applied twice (which faded the tune to nothing).
+        /// </summary>
+        private static void RememberRaw(byte[] wav, string key, double renderLevel)
         {
             int count = (wav.Length - 44) / 2;
             var raw = new short[count];
@@ -105,8 +110,17 @@ namespace TeluzaPets.Core
                 peak = Math.Max(peak, Math.Abs((double)raw[i]));
             }
             Peaks[key] = peak;
+            // undo the render level so <see cref="_musicRaw"/> is the tune itself, in the same
+            // units as Build's unscaled mix: |values| top out at SoundsReal * 32767
+            double unscaled = renderLevel > 0.0001 ? 1.0 / Math.Clamp(renderLevel, 0, 1) : 1.0;
+            if (unscaled != 1.0)
+            {
+                for (int i = 0; i < count; i++)
+                    raw[i] = (short)Math.Clamp(raw[i] * unscaled, short.MinValue, short.MaxValue);
+            }
             _musicRaw = raw;
             _liveKey = key;
+            _liveLevel = renderLevel;
         }
 
         public static Mix Current => _mix.Clone();
@@ -231,7 +245,7 @@ namespace TeluzaPets.Core
             {
                 var wav = Wave(id, gain);
                 if (wav == null) return;
-                RememberRaw(wav, id + "#" + (int)Math.Round(Math.Clamp(gain, 0, 1) * 20));
+                RememberRaw(wav, id + "#" + (int)Math.Round(Math.Clamp(gain, 0, 1) * 20), Math.Clamp(gain, 0, 1));
                 MusicPlaying = true;
                 // SND_MEMORY together with SND_LOOP plays the buffer on repeat for the whole session,
                 // so the wave is kept in a field (never collected) until StopMusic purges it.
@@ -259,6 +273,22 @@ namespace TeluzaPets.Core
 
         public static bool MusicPlaying { get; private set; }
 
+        /// <summary>
+        /// The loudest sample of the tune as it is playing now, as a fraction of full scale. The
+        /// self-test watches it while the music slider comes down, to prove the fade never kills it.
+        /// </summary>
+        public static double LivePeak
+        {
+            get
+            {
+                if (_musicWav == null) return 0;
+                int peak = 0;
+                for (int i = 44; i + 1 < _musicWav.Length; i += 2)
+                    peak = Math.Max(peak, Math.Abs((int)BitConverter.ToInt16(_musicWav, i)));
+                return peak / 32767.0;
+            }
+        }
+
         private static Mix? _lastMix;
         private static double _lastLevel = -1;
 
@@ -272,14 +302,16 @@ namespace TeluzaPets.Core
         public static bool SetLiveVolume(double musicLevel)
         {
             if (!MusicPlaying || _musicWav == null || _musicRaw == null) return false;
-            if (!Peaks.TryGetValue(_liveKey, out var peak)) return false;
-            // the mix this level came from last time, so an effects-only change does not rescale
-            var wanted = Math.Clamp(musicLevel * 0.7, 0, 1);
+            // _musicRaw is unscaled, so its loudest sample is the tune's own peak
+            var wanted = Math.Clamp(musicLevel, 0, 1);
             if (_lastMix != null && _lastMix.EffectsVolume == _mix.EffectsVolume && _lastMix.Effects == _mix.Effects &&
                 Math.Abs(wanted - _lastLevel) < 0.0005) { _lastMix = _mix.Clone(); return true; }
             _lastMix = _mix.Clone();
             _lastLevel = wanted;
-            double gain = peak > 0 ? SoundsReal / peak * wanted : 0;
+            double peak = 0;
+            for (int i = 0; i < _musicRaw.Length; i++) peak = Math.Max(peak, Math.Abs((double)_musicRaw[i]));
+            // the tune tops out at SoundsReal, and the slider scales it from there
+            double gain = peak > 0 ? wanted * SoundsReal * short.MaxValue / peak : 0;
             for (int i = 0; i < _musicRaw.Length; i++)
             {
                 short v = (short)Math.Clamp(_musicRaw[i] * gain, short.MinValue, short.MaxValue);

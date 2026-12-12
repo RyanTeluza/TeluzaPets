@@ -48,24 +48,26 @@ A nap is worth watching: the buddy floats up off the floor, breathes slowly, and
 
 ## Run it
 
-Double-click **`Teluza Pets.bat`** (or `publish\TeluzaPets.exe`). It starts in the background with a tray icon; there is no console window.
+**If you downloaded the release zip:** unzip it, keep `TeluzaPets.exe` and the `mods` folder together, and double-click `TeluzaPets.exe`. That is the whole install. It needs the [.NET 6 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/6.0) on your PC; if it is missing, Windows tells you and links you straight to it.
 
-`publish\TeluzaPets.exe` is a single-file build of the game: it is the only file you need to launch, and it uses the installed .NET 6 Desktop runtime.
-
-`run.bat` starts the dev build from `bin\`; rebuild after code changes with:
+**If you downloaded the source (the green Code button):** there is no exe in the repository. You have to build one first.
 
 ```bat
 build.bat
+publish.bat
 ```
 
-To regenerate `publish\TeluzaPets.exe` (single-file release):
+`build.bat` makes the dev build in `bin\`. `publish.bat` makes the single-file release in `publish\TeluzaPets.exe`, which is the one to run. Both need the .NET 6 SDK and will fetch nothing else.
+
+Running it from a checkout, without publishing:
 
 ```bat
-dotnet publish TeluzaPets.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none -o publish
+run.bat
 ```
 
-If `dotnet` is not on PATH, the scripts use `%LOCALAPPDATA%\Microsoft\dotnet\dotnet.exe`.
+`publish\TeluzaPets.exe` is a single-file build of the game: it is the only file you need to launch, and it uses the installed .NET 6 Desktop runtime.
 
+If `dotnet` is not on PATH, the scripts use `%LOCALAPPDATA%\Microsoft\dotnet\dotnet.exe`.
 ## Controls
 
 | Action | How |

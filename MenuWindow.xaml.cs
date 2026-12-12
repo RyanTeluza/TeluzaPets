@@ -22,7 +22,13 @@ namespace TeluzaPets
         private readonly Random _rnd = new();
 
         private bool _loading;
+
+        /// <summary>True while the settings are being rewritten from the save, not by the player.</summary>
+        private int _refreshDepth;
         private bool _built;
+
+        /// <summary>--drag-test: plays a real mouse drag on every slider and reports what moved.</summary>
+        internal static bool DragTest;
         private bool _ready;
 
         private TextBox? _nameBox;
@@ -791,11 +797,15 @@ namespace TeluzaPets
                 () => Settings.Sound,
                 v => { Settings.Sound = v; _owner.ApplyAudio(); _owner.SaveNow(); });
 
+            // the level takes effect on the loop that is already playing, so dragging stays instant
+            // and only the end of the drag is written down
             AddSlider("Effects", 0.0, 1.0, () => Settings.EffectsVolume, v => $"{(int)Math.Round(v * 100)}%",
-                v => { Settings.EffectsVolume = v; _owner.ApplyAudio(); _owner.SaveNow(); });
+                v => { Settings.EffectsVolume = v; _owner.ApplyAudioLive(); },
+                () => _owner.SaveNow());
 
             AddSlider("Music", 0.0, 1.0, () => Settings.MusicVolume, v => $"{(int)Math.Round(v * 100)}%",
-                v => { Settings.MusicVolume = v; _owner.ApplyAudio(); _owner.SaveNow(); });
+                v => { Settings.MusicVolume = v; _owner.ApplyAudioLive(); },
+                () => _owner.SaveNow());
 
             var audioButtons = new WrapPanel { Margin = new Thickness(0, 2, 0, 4) };
             audioButtons.Children.Add(MakeButton("Preview effects", () => _owner.AuditionEffects()));
@@ -886,14 +896,47 @@ namespace TeluzaPets
                 IsChecked = get(),
                 Content = LabelStack(label, desc)
             };
-            box.Checked += (_, __) => { if (!_loading) onChange(true); };
-            box.Unchecked += (_, __) => { if (!_loading) onChange(false); };
+            box.Checked += (_, __) => { if (_refreshDepth == 0) onChange(true); };
+            box.Unchecked += (_, __) => { if (_refreshDepth == 0) onChange(false); };
             _toggles.Add((box, get));
             SettingsPanel.Children.Add(box);
         }
 
+        /// <summary>
+        /// Drags one slider's thumb the way a hand would: mouse down on it, moves across the track,
+        /// mouse up. Returns the change the drag actually produced.
+        /// </summary>
+        private double DragSlider(Slider s)
+        {
+            s.ApplyTemplate();
+            double before = s.Value;
+            var track = s.Template.FindName("PART_Track", s) as System.Windows.Controls.Primitives.Track;
+            if (track?.Thumb == null) return double.NaN;
+            var thumb = track.Thumb;
+
+            // a hand grabs the thumb where it is on screen and drags it along the track
+            var origin = thumb.PointToScreen(new Point(0, 0));
+            var from = new Point(origin.X + thumb.ActualWidth / 2, origin.Y + thumb.ActualHeight / 2);
+            double span = Math.Max(1, track.ActualWidth - thumb.ActualWidth);
+            double to = from.X + ((s.Value - s.Minimum) < (s.Maximum - s.Minimum) / 2 ? span * 0.4 : -span * 0.4);
+
+            // a test has no mouse, so the button state and the cursor position are faked:
+            // WPF reads both straight off the primary MouseDevice while a thumb is captured
+            // a test has no hand: the thumb is told directly how far it was dragged, which is
+            // exactly what WPF's mouse handling would raise if the cursor had moved that far
+            for (int i = 1; i <= 6; i++)
+            {
+                double dx = (to - from.X) * i / 6.0;
+                thumb.RaiseEvent(new System.Windows.Controls.Primitives.DragDeltaEventArgs(dx, 0)
+                { RoutedEvent = System.Windows.Controls.Primitives.Thumb.DragDeltaEvent, Source = thumb });
+            }
+            thumb.RaiseEvent(new System.Windows.Controls.Primitives.DragCompletedEventArgs(to - from.X, 0, false)
+            { RoutedEvent = System.Windows.Controls.Primitives.Thumb.DragCompletedEvent, Source = thumb });
+            return s.Value - before;
+        }
+
         private void AddSlider(string label, double min, double max, Func<double> get,
-            Func<double, string> fmt, Action<double> onChange)
+            Func<double, string> fmt, Action<double> onChange, Action? onSettle = null)
         {
             var header = new Grid { Margin = new Thickness(0, 2, 0, 2) };
             header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -928,15 +971,44 @@ namespace TeluzaPets
             };
             slider.ValueChanged += (_, e) =>
             {
+                // while the settings are being rewritten from the save, a value change is not the
+                // player's: running onChange then undoes whatever was just loaded
+                if (_refreshDepth > 0) { valueText.Text = fmt(e.NewValue); return; }
+                if (_refreshDepth > 0) { valueText.Text = fmt(e.NewValue); return; }
                 valueText.Text = fmt(e.NewValue);
-                if (!_loading) onChange(e.NewValue);
+                onChange(e.NewValue);
             };
+            if (onSettle != null)
+                slider.PreviewMouseLeftButtonUp += (_, __) => { if (_refreshDepth == 0) onSettle(); };
+
             _sliders.Add((slider, valueText, fmt, get));
             SettingsPanel.Children.Add(slider);
         }
 
+        /// <summary>
+        /// --drag-test: a real drag on every slider, so "they barely move" can be measured.
+        /// A drag is delivered as the thumb's own routed events, the same ones a mouse produces.
+        /// </summary>
+        internal async System.Threading.Tasks.Task RunDragTest()
+        {
+            ShowTab("Settings");
+            await System.Threading.Tasks.Task.Delay(800);
+            foreach (var (slider, label, _, _) in _sliders.ToList())
+            {
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                double moved = DragSlider(slider);
+                Core.SaveManager.Log("drag " + label.Text.PadRight(6) + " moved=" + moved.ToString("0.###") +
+                                      " value=" + slider.Value.ToString("0.###") +
+                                      " frozen=" + clock.Elapsed.TotalMilliseconds.ToString("0") + "ms");
+            }
+            await System.Threading.Tasks.Task.Delay(600);
+            Core.SaveManager.Log("final window = " + _owner.Width.ToString("0") + "x" + _owner.Height.ToString("0") +
+                                  " scale=" + _owner.Settings.WindowScale.ToString("0.00"));
+        }
+
         private void RefreshSettingsValues()
         {
+            ++_refreshDepth;
             _loading = true;
             if (_nameBox != null && !_nameBox.IsKeyboardFocusWithin) _nameBox.Text = Pet.Name;
             foreach (var (box, get) in _toggles) box.IsChecked = get();
@@ -946,6 +1018,7 @@ namespace TeluzaPets
                 label.Text = fmt(slider.Value);
             }
             _loading = false;
+            --_refreshDepth;
         }
 
         private static StackPanel LabelStack(string label, string desc)

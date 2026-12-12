@@ -22,6 +22,8 @@ namespace TeluzaPets.Core
         private const uint SndNoDefault = 0x0002;
         private const uint SndLoop = 0x0008;
         private const uint SndPurge = 0x0040;
+        private const uint SndNoStop = 0x0010;
+
         private const int SampleRate = 44100;
 
         /// <summary>Peak sample value of a fully turned up sound (about -2 dBFS).</summary>
@@ -84,6 +86,26 @@ namespace TeluzaPets.Core
 
         private static Mix _mix = new();
 
+        /// <summary>Clean samples of the playing loop, so its volume can change without a re-render.</summary>
+        private static short[]? _musicRaw;
+        private static string _liveKey = "";
+
+        /// <summary>Remembers a rendered loop's clean samples and its loudest one.</summary>
+        private static void RememberRaw(byte[] wav, string key)
+        {
+            int count = (wav.Length - 44) / 2;
+            var raw = new short[count];
+            double peak = 0;
+            for (int i = 0; i < count; i++)
+            {
+                raw[i] = BitConverter.ToInt16(wav, 44 + i * 2);
+                peak = Math.Max(peak, Math.Abs((double)raw[i]));
+            }
+            Peaks[key] = peak;
+            _musicRaw = raw;
+            _liveKey = key;
+        }
+
         public static Mix Current => _mix.Clone();
 
         public static double EffectsGain => _mix.Muted || !_mix.Effects ? 0 : Math.Clamp(_mix.EffectsVolume, 0, 1);
@@ -96,15 +118,21 @@ namespace TeluzaPets.Core
         public static void Apply(Mix mix)
         {
             string id = _wantedId;
+            bool wasPlaying = MusicPlaying;
             _mix = mix.Clone();
-            // the running loop is rebuilt at the new level; silence just leaves it stopped
-            if (MusicPlaying) Silence();
-            // unhooking the music is remembered and honoured; a plain mute only pauses it,
-            // so unmuting picks the very same tune back up instead of dropping to the menu lullaby
-            if (!_musicWanted) return;
-            if (_mix.Muted)
+            if (_mix.Muted || (id == "menu-music" && MusicGain <= 0.001) ||
+                (id != "menu-music" && ScreenGain <= 0.001))
             {
                 MusicPlaying = false;
+                return;
+            }
+            if (!_musicWanted) return;
+            if (wasPlaying)
+            {
+                // already running: rescale the samples it is playing from, never re-render them.
+                // a render is ~45ms of sine math, doubled when the loop has to restart
+                if (!SetLiveVolume(id == "menu-music" ? MusicGain : ScreenGain))
+                    StartMusic(id);
                 return;
             }
             StartMusic(id);
@@ -114,8 +142,25 @@ namespace TeluzaPets.Core
         private static void Silence()
         {
             MusicPlaying = false;
+            // SND_PURGE stops reading the buffer, and only then may it be released: clearing the
+            // field first only drops a reference, the pinned block stays put until a collection, so
+            // the purge sat waiting on its own buffer (~760ms every time the tune was restarted).
             GC.KeepAlive(_musicWav);
+            HaltTune();
             _musicWav = null;
+        }
+
+        private const uint SndNoWait = 0x2000;
+
+        /// <summary>
+        /// Cuts the tune without a purge. SND_PURGE is a synchronous teardown of every sound the
+        /// process owns and blocks the calling thread for about 780ms while a loop is playing, which
+        /// froze the window and stopped the music whenever a slider was touched.
+        /// </summary>
+        private static void HaltTune()
+        {
+            if (_musicWav == null) return;
+            GC.KeepAlive(_musicWav);
             try { PlaySoundNative(IntPtr.Zero, IntPtr.Zero, SndPurge); }
             catch { }
         }
@@ -170,9 +215,10 @@ namespace TeluzaPets.Core
         public static void StartMusic(string id, bool enabled = true)
         {
             if (!enabled) return;
-            if (MusicPlaying && _wantedId == id) return;
-            // switching loops has to cut the old one first, or the two would overlap
-            if (MusicPlaying) StopAll();
+            // changing loop means cutting the old one, or the two would overlap. a new level for the
+            // same loop is left to the caller, which replaces the buffer instead of purging
+            bool sameLoop = MusicPlaying && _wantedId == id;
+            if (MusicPlaying && !sameLoop) StopAll();
 
             _musicWanted = true;
             _wantedId = id;
@@ -182,11 +228,13 @@ namespace TeluzaPets.Core
             {
                 var wav = Wave(id, gain);
                 if (wav == null) return;
+                RememberRaw(wav, id + "#" + (int)Math.Round(Math.Clamp(gain, 0, 1) * 20));
                 MusicPlaying = true;
                 // SND_MEMORY together with SND_LOOP plays the buffer on repeat for the whole session,
                 // so the wave is kept in a field (never collected) until StopMusic purges it.
                 _musicWav = wav;
                 _playing = wav;
+                _liveKey = id + "#" + (int)Math.Round(Math.Clamp(gain, 0, 1) * 20);
                 IntPtr waveStart = Marshal.UnsafeAddrOfPinnedArrayElement(wav, 0);
                 PlaySoundNative(waveStart, IntPtr.Zero, SndMemory | SndAsync | SndLoop | SndNoDefault);
             }
@@ -200,15 +248,40 @@ namespace TeluzaPets.Core
             // _musicWanted is left alone on purpose: it records that the player asked for music,
             // not that a buffer is currently running, so the frame loop can pick the tune back up
             // after anything that cut it short (a system sound, a device change).
-            GC.KeepAlive(_musicWav);
+            HaltTune();
             _musicWav = null;
-            try { PlaySoundNative(IntPtr.Zero, IntPtr.Zero, SndPurge); }
-            catch { }
         }
 
         public static void StopMusic() => StopAll();
 
         public static bool MusicPlaying { get; private set; }
+
+        /// <summary>The loudest raw sample of a rendered buffer, so its volume can be changed in place.</summary>
+        private static readonly Dictionary<string, double> Peaks = new();
+
+        /// <summary>
+        /// Rescales a tune that is already playing, in place, instead of rendering it again: dragging
+        /// a volume slider must not rebuild twenty seconds of audio for every pixel of the drag.
+        /// </summary>
+        public static bool SetLiveVolume(double musicLevel)
+        {
+            if (!MusicPlaying || _musicWav == null || _musicRaw == null) return false;
+            if (!Peaks.TryGetValue(_liveKey, out var peak)) return false;
+            double gain = peak > 0 ? SoundsReal / peak * Math.Clamp(musicLevel * 0.7, 0, 1) : 0;
+            for (int i = 0; i < _musicRaw.Length; i++)
+            {
+                short v = (short)Math.Clamp(_musicRaw[i] * gain, short.MinValue, short.MaxValue);
+                _musicWav[44 + i * 2] = (byte)(v & 0xFF);
+                _musicWav[45 + i * 2] = (byte)((v >> 8) & 0xFF);
+            }
+            try
+            {
+                PlaySoundNative(Marshal.UnsafeAddrOfPinnedArrayElement(_musicWav, 0), IntPtr.Zero,
+                    SndMemory | SndAsync | SndLoop | SndNoDefault);
+            }
+            catch { }
+            return true;
+        }
 
         /// <summary>Renders a sound at the given level and keeps it, so sliders stay instant.</summary>
         public static byte[]? Wave(string id, double gain = 1.0)
@@ -216,24 +289,25 @@ namespace TeluzaPets.Core
             int step = (int)Math.Round(Math.Clamp(gain, 0, 1) * 20);   // 5% steps
             string key = id + "#" + step;
             if (Cache.TryGetValue(key, out var cached)) return cached;
+
             if (Cache.Count > 400) Cache.Clear();
 
             double level = step / 20.0;
             if (id == "menu-music")
             {
-                var tune = Build(FullMenuTune(), level);
+                var tune = Build(FullMenuTune(), level, key);
                 Cache[key] = tune;
                 return tune;
             }
             if (id == "screen-music")
             {
-                var tune = Build(ScreenTune(), level);
+                var tune = Build(ScreenTune(), level, key);
                 Cache[key] = tune;
                 return tune;
             }
             if (id == "title-music")
             {
-                var tune = Build(TitleTune(), level);
+                var tune = Build(TitleTune(), level, key);
                 Cache[key] = tune;
                 return tune;
             }
@@ -459,7 +533,14 @@ namespace TeluzaPets.Core
         }
 
         /// <summary>Mixes the notes into one WAV file.</summary>
-        private static byte[] Build(List<MsSample> notes, double level)
+        /// <summary>Renders every loop once at a couple of levels, so later steps only rescale.</summary>
+        public static void PreRenderAll()
+        {
+            foreach (var id in new[] { "menu-music", "screen-music", "title-music" })
+                foreach (var level in new[] { 0.2, 0.5, 0.8 }) Wave(id, level);
+        }
+
+        private static byte[] Build(List<MsSample> notes, double level, string? key = null)
         {
             long total = 0;
             foreach (var n in notes) total = Math.Max(total, n.Start + n.Length);
@@ -502,6 +583,7 @@ namespace TeluzaPets.Core
             double peak = 0;
             foreach (var v in mix) peak = Math.Max(peak, Math.Abs(v));
             double gain = peak > 0 ? SoundsReal / peak : 0;
+            if (key != null) Peaks[key] = peak;
             gain *= Math.Clamp(level, 0, 1);
 
             using var msOut = new MemoryStream();

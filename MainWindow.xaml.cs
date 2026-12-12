@@ -353,6 +353,7 @@ namespace TeluzaPets
                 else if (args[i] == "--shot-menu") _shotMenu = true;
                 else if (args[i] == "--shot-arcade") _shotArcade = true;
                 else if (args[i] == "--shot-tabs") { _shotMenu = true; _shotTabs = true; }
+                else if (args[i] == "--drag-test") { _shotMenu = true; MenuWindow.DragTest = true; }
                 else if (args[i] == "--shot-picker") _shotPicker = true;
                 else if (args[i] == "--night") _night = true;
                 else if (args[i] == "--shot-off") _shotOff = true;
@@ -641,6 +642,19 @@ namespace TeluzaPets
             if (persist) SaveNow();
         }
 
+        /// <summary>
+        /// A volume slider moving: the running tune is rescaled in place, so a drag stays smooth
+        /// instead of re-rendering the loop for every step. The caller settles it when the drag ends.
+        /// </summary>
+        public void ApplyAudioLive()
+        {
+            var mix = Settings.AudioMix;
+            // the level is what changed; if the tune is not running there is nothing to rescale
+            if (mix.Muted || !Settings.Sound || !Sound.SetLiveVolume(mix.MusicVolume))
+                Sound.Apply(mix);
+            RefreshMuteVisual();
+        }
+
         /// <summary>The little switch under the menu cap: silences everything, music included.</summary>
         private void OnMuteClick(object sender, RoutedEventArgs e)
         {
@@ -659,6 +673,8 @@ namespace TeluzaPets
             }
             RebuildTrayMenu();
         }
+
+        internal void RefreshMuteVisual() => UpdateMuteVisual();
 
         private void UpdateMuteVisual()
         {
@@ -763,6 +779,27 @@ namespace TeluzaPets
             double h = DeviceShell.BaseHeight * scale;
             ApplyLayoutScale();
             ApplyScreenShape();
+            if (Math.Abs(Width - w) < 0.5 && Math.Abs(Height - h) < 0.5) return;
+
+            // Resizing the native window takes 50-100ms and happens inside this call, so dragging
+            // the size slider would run a resize per mouse step and feel glued. The target is kept
+            // and applied once per frame instead, which is exactly as smooth and never blocks twice.
+            _pendingSize = (w, h);
+            if (_resizeQueued) return;
+            _resizeQueued = true;
+            Dispatcher.BeginInvoke(new Action(FlushWindowSize),
+                System.Windows.Threading.DispatcherPriority.Render);
+        }
+
+        private (double W, double H)? _pendingSize;
+        private bool _resizeQueued;
+
+        private void FlushWindowSize()
+        {
+            _resizeQueued = false;
+            if (_pendingSize == null) return;
+            var (w, h) = _pendingSize.Value;
+            _pendingSize = null;
             if (Math.Abs(Width - w) < 0.5 && Math.Abs(Height - h) < 0.5) return;
 
             double cx = Left + Width / 2, cy = Top + Height / 2;
@@ -2658,6 +2695,9 @@ namespace TeluzaPets
                     string dir = Path.GetDirectoryName(_shotPath) ?? ".";
                     string baseName = Path.GetFileNameWithoutExtension(_shotPath);
                     _menu?.CaptureTo(Path.Combine(dir, baseName + "-menu.png"));
+
+                    if (MenuWindow.DragTest && _menu != null)
+                        await _menu.RunDragTest();
 
                     if (_shotTabs && _menu != null)
                     {

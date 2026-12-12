@@ -1154,7 +1154,7 @@ namespace TeluzaPets
 
         // ------------------------------------------------------------------ actions
         // walks the visual tree: used by the sweep to prove a control really sits on the glass
-        private static bool IsDescendantOf(DependencyObject child, DependencyObject ancestor)
+        private static bool IsDescendantOf(DependencyObject? child, DependencyObject? ancestor)
         {
             for (var node = child; node != null; node = System.Windows.Media.VisualTreeHelper.GetParent(node))
                 if (ReferenceEquals(node, ancestor)) return true;
@@ -2631,8 +2631,8 @@ namespace TeluzaPets
                 Check("dead buddy shows a hatching sticker", hasSticker && Pet.Dead,
                     "dead=" + Pet.Dead + " visible=" + (NextEggButton?.Visibility.ToString() ?? "null"));
                 Check("hatching sticker sits on the glass", hasSticker && IsDescendantOf(NextEggButton, ScreenGlass),
-                    "onGlass=" + (NextEggButton != null && IsDescendantOf(NextEggButton, ScreenGlass)));
-                if (hasSticker)
+                    "onGlass=" + IsDescendantOf(NextEggButton, ScreenGlass));
+                if (NextEggButton != null && hasSticker)
                 {
                     var spot = NextEggButton.TransformToAncestor(this)
                         .TransformBounds(new Rect(0, 0, NextEggButton.ActualWidth, NextEggButton.ActualHeight));

@@ -245,13 +245,22 @@ namespace TeluzaPets.Core
             {
                 var wav = Wave(id, gain);
                 if (wav == null) return;
-                RememberRaw(wav, id + "#" + (int)Math.Round(Math.Clamp(gain, 0, 1) * 20), Math.Clamp(gain, 0, 1));
+                // Wave quantises the level to 5% steps, so the raw samples must be divided back out
+                // by the step it really used. Passing the un-quantised gain left every loop slightly
+                // quieter than the slider asked for, by a different factor at each step.
+                int step = (int)Math.Round(Math.Clamp(gain, 0, 1) * 20);
+                RememberRaw(wav, id + "#" + step, step / 20.0);
                 MusicPlaying = true;
                 // SND_MEMORY together with SND_LOOP plays the buffer on repeat for the whole session,
                 // so the wave is kept in a field (never collected) until StopMusic purges it.
                 _musicWav = wav;
                 _playing = wav;
-                _liveKey = id + "#" + (int)Math.Round(Math.Clamp(gain, 0, 1) * 20);
+                _liveKey = id + "#" + step;
+                // a freshly rendered loop is already at its level, but _musicRaw is the unscaled
+                // sample set: forget the last applied level so the next slider move always rescales
+                // it instead of trusting a buffer that was scaled for a different gain
+                _lastLevel = double.NaN;
+                _lastMix = null;
                 IntPtr waveStart = Marshal.UnsafeAddrOfPinnedArrayElement(wav, 0);
                 PlaySoundNative(waveStart, IntPtr.Zero, SndMemory | SndAsync | SndLoop | SndNoDefault);
             }
@@ -310,8 +319,11 @@ namespace TeluzaPets.Core
             _lastLevel = wanted;
             double peak = 0;
             for (int i = 0; i < _musicRaw.Length; i++) peak = Math.Max(peak, Math.Abs((double)_musicRaw[i]));
-            // the tune tops out at SoundsReal, and the slider scales it from there
-            double gain = peak > 0 ? wanted * SoundsReal * short.MaxValue / peak : 0;
+            // _musicRaw is already at the tune's own scale (|x| tops out at SoundsReal * 32767),
+            // so the slider must NOT be multiplied by SoundsReal again: doing that capped the loudest
+            // setting at 80% and turned 50% into 40%, which is why dragging the slider barely changed
+            // anything. Scale straight to the requested fraction of full scale.
+            double gain = peak > 0 ? wanted * short.MaxValue / peak : 0;
             for (int i = 0; i < _musicRaw.Length; i++)
             {
                 short v = (short)Math.Clamp(_musicRaw[i] * gain, short.MinValue, short.MaxValue);

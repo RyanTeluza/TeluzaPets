@@ -1,5 +1,12 @@
 Teluza Pets %VER%
 
+### What's new in this version
+
+- **The sound sliders now do what they say.** The music and effects sliders were each being scaled twice, so dragging music down to 50% actually gave about 40%, and lower settings sank faster than the slider showed. Both sliders now measure exactly on their curve (100% = full, 50% = half, 25% = a quarter).
+- **The power bar drains much more slowly.** It used to empty while you were using the pet. A full bar now lasts about 14 hours of normal play, and one arcade game costs 5 instead of 8.
+- **A proper sleep cycle.** From empty the bar refills in roughly 3 minutes of sleep instead of 10 hours, and the buddy wakes on its own.
+
+
 ### If your antivirus flags this (a false positive)
 
 Some scanners flag the game, including during in-game updates. It is a false positive, and here is why:

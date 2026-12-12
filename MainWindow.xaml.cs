@@ -1198,7 +1198,7 @@ namespace TeluzaPets
             else
             {
                 Pet.Joy += 9;
-                Pet.Energy -= 4;
+                Pet.Energy -= 3;
                 Pet.Clamp();
                 PetCanvas.Sparkle("#FFD166", 10);
                 msg = "Had a lovely little romp!";
@@ -1954,7 +1954,7 @@ namespace TeluzaPets
 
             Pet.AddCoins(g.Coins);
             Pet.Joy += g.Joy;
-            Pet.Energy -= 8;
+            Pet.Energy -= 5;
             Pet.MiniGames++;
             Pet.BestScore = Math.Max(Pet.BestScore, g.Score);
             if (g.Score >= 10) Pet.MiniWins++;
@@ -2655,6 +2655,142 @@ namespace TeluzaPets
             PetCanvas.MenuScreen = null;
             PetCanvas.ShowPetScreen();
             await Task.Delay(300);
+            void Step(string name, Func<string> action)
+            {
+                try { results.Add(name + ": " + action()); }
+                catch (Exception ex) { results.Add(name + " EX: " + ex.Message); }
+            }
+
+            // ---- animations: every effect a player can trigger must actually run
+            foreach (var (name, fire) in new (string, Action)[]
+            {
+                ("eat", () => PetCanvas.Eat("\u25CF", "#FFD166")),
+                ("sparkle", () => PetCanvas.Sparkle("#7FE7B7", 12)),
+                ("bubbles", () => PetCanvas.Bubbles()),
+                ("message", () => PetCanvas.ShowMessage("hello", 2)),
+            })
+            {
+                PetCanvas.ShowPetScreen();
+                fire();
+                int live = PetCanvas.LiveParticles;
+                Check("animation " + name + " spawns", live > 0, live + " particles");
+            }
+            PetCanvas.Eat("\u25CF", "#FFD166");
+            Check("eat animation runs for a while", PetCanvas.EatLeft > 0.5,
+                PetCanvas.EatLeft.ToString("0.00") + "s left");
+
+            // ---- buttons: each one has to do its job
+            // the front door eats petting and play clicks, so step through it like a player would
+            if (_gateOpen) { ShowMainMenu(); await Task.Delay(150); StartFromMenu(); await Task.Delay(1200); }
+            Check("title screen closes", !_gateOpen, "_gateOpen=" + _gateOpen);
+
+            Step("pet the buddy", () =>
+            {
+                // the pet button ignores taps closer than 260ms apart, so wait past that first
+                System.Threading.Thread.Sleep(300);
+                int b = Pet.Pettings;
+                PetThePet();
+                Check("petting counts", Pet.Pettings > b, "(was " + b + ") " + Pet.Pettings + " pettings");
+                return Pet.Pettings + " pettings";
+            });
+            Step("play button", () =>
+            {
+                Pet.Joy = 40;   // a capped meter cannot rise, so start from a value with room
+                double j0 = Pet.Joy;
+                PlayNow();
+                Check("play raises joy", Pet.Joy > j0, j0.ToString("0") + "->" + Pet.Joy.ToString("0"));
+                return "joy " + Pet.Joy.ToString("0");
+            });
+            Step("clean button", () =>
+            {
+                Pet.Hygiene = 30;
+                double h0 = Pet.Hygiene;
+                DoClean();
+                Check("clean raises hygiene", Pet.Hygiene > h0, h0.ToString("0") + "->" + Pet.Hygiene.ToString("0"));
+                return "hygiene " + Pet.Hygiene.ToString("0");
+            });
+            Step("sleep then wake", () =>
+            {
+                DoSleepToggle();
+                bool slept = Pet.Asleep;
+                DoSleepToggle();
+                Check("sleep toggles both ways", slept && !Pet.Asleep, "asleep=" + slept + " after=" + Pet.Asleep);
+                return "asleep=" + slept;
+            });
+            Step("power button", () =>
+            {
+                TogglePower();
+                bool off = !_powered;
+                TogglePower();
+                Check("power button cycles", off && _powered, "off=" + off + " on=" + _powered);
+                return "off=" + off;
+            });
+
+            // ---- settings: each has to control a real behaviour
+            var musicOd = new List<string>();
+            bool musicExact = true;
+            foreach (double lvl in new[] { 1.0, 0.8, 0.5, 0.25 })
+            {
+                var mix = Settings.AudioMix;
+                mix.MusicVolume = lvl; mix.Muted = false;
+                Sound.Apply(mix);
+                double got = Sound.LivePeak;
+                double expectPeak = lvl * 0.7;   // screen tunes run at 70% of the slider
+                musicOd.Add(lvl.ToString("0.00") + "=" + got.ToString("0.000"));
+                if (Math.Abs(got - expectPeak) > 0.02) musicExact = false;
+            }
+            Check("music slider matches its level", musicExact, string.Join(" ", musicOd));
+            var fxOd = new List<string>();
+            bool fxExact = true;
+            foreach (double lvl in new[] { 1.0, 0.5, 0.2 })
+            {
+                var wav = Sound.Wave("tap", lvl);
+                if (wav == null) { fxExact = false; continue; }
+                int peak = 0;
+                for (int k = 44; k + 1 < wav.Length; k += 2)
+                    peak = Math.Max(peak, Math.Abs((int)BitConverter.ToInt16(wav, k)));
+                double got = peak / 32767.0;
+                double expectPeak2 = lvl * 0.8;   // Build normalises to SoundsReal
+                fxOd.Add(lvl.ToString("0.00") + "=" + got.ToString("0.000"));
+                if (Math.Abs(got - expectPeak2) > 0.06) fxExact = false;
+            }
+            Check("effects slider matches its level", fxExact, string.Join(" ", fxOd));
+
+            Step("always on top toggle", () =>
+            {
+                bool was = Settings.AlwaysOnTop;
+                Settings.AlwaysOnTop = !was;
+                ApplyWindowSettings();
+                bool on = Topmost;
+                Settings.AlwaysOnTop = was;
+                ApplyWindowSettings();
+                Check("always on top really changes the window", on == !was, "was=" + was + " applied=" + on + " now=" + Topmost);
+                return "was=" + was + " window=" + on;
+            });
+            Step("sound switch", () =>
+            {
+                bool was = Settings.Sound;
+                Settings.Sound = false; ApplyAudio(persist: false);
+                Settings.Sound = was; ApplyAudio(persist: false);
+                Check("sound switch restores", Settings.Sound == was, "was=" + was + " now=" + Settings.Sound);
+                return "was=" + was;
+            });
+            Step("day and night", () =>
+            {
+                bool was = Settings.DayNight;
+                bool wasNight = _night;
+                // the setting only bites at night, so force night to prove it drives the starlight
+                _night = false;
+                Settings.DayNight = false; ApplyShell();
+                double offBright = Shell.StarBrightness;
+                _night = true; ApplyShell();
+                double nightBright = Shell.StarBrightness;
+                Settings.DayNight = true; ApplyShell();
+                _night = wasNight; Settings.DayNight = was; ApplyShell();
+                Check("day and night changes the starlight", nightBright > offBright,
+                    "off=" + offBright.ToString("0.00") + " night=" + nightBright.ToString("0.00"));
+                return "off=" + offBright.ToString("0.00") + " night=" + nightBright.ToString("0.00");
+            });
             results.Add("---- items ----");
 
             foreach (var item in GameData.Items.ToList())

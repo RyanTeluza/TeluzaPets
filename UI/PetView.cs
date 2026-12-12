@@ -264,6 +264,9 @@ namespace TeluzaPets.UI
         /// <summary>Seconds left on the current eat/pick animation (0 when idle).</summary>
         public double EatLeft => _eatLeft;
 
+        /// <summary>How many effects are alive on screen, so a test can prove an animation fired.</summary>
+        public int LiveParticles => _parts.Count;
+
         public void ShowMessage(string text, double seconds = 3.5)
         {
             _msg = text ?? "";

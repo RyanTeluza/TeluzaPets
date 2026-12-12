@@ -140,9 +140,11 @@ namespace TeluzaPets.Core
             Joy -= 0.26 * m * slow;
             Hygiene -= 0.14 * m * slow;
 
-            // a nap refills fast enough to watch (about 13 minutes from empty to full)
-            if (Asleep) Energy += 7.5 * m;
-            else Energy -= 0.30 * m;
+            // energy is the resource the player spends on games and romps, so it has to last a
+            // session: at 0.12/min an idle buddy takes about 14 hours to run flat, and one arcade
+            // game costs roughly 20 minutes' worth instead of half an hour.
+            if (Asleep) Energy += 30.0 * m;
+            else Energy -= 0.12 * m;
 
             // wages tick in while the buddy is on shift, softened by how well they are doing
             var job = GameData.JobOf(JobId);
@@ -196,7 +198,9 @@ namespace TeluzaPets.Core
                 Sick = true;
             }
 
-            if (Asleep && (Energy >= 99.5 || now - SleepStartedUnix > 10 * 3600))
+            // a full sleep from empty is about three minutes, and it tops out at 99 so the buddy
+            // cannot nap every ten seconds that the bar touches the top
+            if (Asleep && (Energy >= 99.0 || now - SleepStartedUnix > 10 * 3600))
             {
                 Asleep = false;
             }

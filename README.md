@@ -68,6 +68,32 @@ run.bat
 `publish\TeluzaPets.exe` is a single-file build of the game: it is the only file you need to launch, and it uses the installed .NET 6 Desktop runtime.
 
 If `dotnet` is not on PATH, the scripts use `%LOCALAPPDATA%\Microsoft\dotnet\dotnet.exe`.
+## If your antivirus flags this
+
+It probably will, and it is a false positive. Here is the honest reason why.
+
+Malwarebytes (the one that has actually done it) reports it as **`MachineLearning/Anomalous.96%`**. Note what that is:
+
+- It is **not a virus signature**. No known malware was matched, because there isn't any.
+- It is a **machine-learning guess** — a model looked at the compiled `TeluzaPets.dll` and coldly estimated a 96% chance it was suspicious.
+- The vendor's own log records `cleanResultReason: HubbleUnknown`, which means **their cloud had never seen that file before**. A file nobody has run yet, with no reputation, is exactly what a model is most suspicious of.
+
+Every fresh build produces a new `TeluzaPets.dll` with a new hash, so a scanner has never seen it before and starts from zero trust. That is why a rebuild can be flagged even when the previous release ran fine on the same PC.
+
+It also happens because of what this *is*: an unsigned, self-contained .NET app that you downloaded from the internet and double-clicked. That silhouette — unsigned binary, no publisher, first time seen — is shared with a lot of real droppers. The model cannot see that it is a pet game.
+
+**What you can safely do**
+
+- If you trust the source (this repository's releases), restore the file from your antivirus quarantine and add the folder to its Allow List.
+- In Malwarebytes: **Settings → Allow List → Add folder**, and pick **Exclude from all detections**.
+- You can also report the false positive to your vendor. Be aware it is tied to one specific file hash, so a new version means reporting again.
+
+**What would actually fix it**
+
+Code signing — a signed build from a recognised publisher makes these heuristics stand down, for everyone, permanently. That costs roughly **$200–400 a year** for a standard certificate, which this project does not spend, so it is not signed. The free options (Azure Trusted Signing, SignPath) require an identity or business check.
+
+So the situation is deliberate: an unsigned hobby build that some antivirus products will misjudge. It is open source — the entire game is in this repository, compile it yourself if you would rather run your own binary.
+
 ## Controls
 
 | Action | How |

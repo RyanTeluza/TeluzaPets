@@ -23,11 +23,15 @@ namespace TeluzaPets.UI
             if (w < 40 || h < 40) return;
 
             // the little arcade cabinet backdrop
-            var bg = new LinearGradientBrush(ColorUtil.Parse("#0C2418"), ColorUtil.Parse("#071510"), 90);
+            var g = _game;
+            bool sweep = g.Game == "gems";
+            bool dodge = g.Game == "coffee";
+
+            var bg = new LinearGradientBrush(
+                ColorUtil.Parse(sweep ? "#0B1226" : dodge ? "#2A1208" : "#0C2418"),
+                ColorUtil.Parse(sweep ? "#050810" : dodge ? "#120704" : "#071510"), 90);
             bg.Freeze();
             dc.DrawRoundedRectangle(bg, null, new Rect(0, 0, w, h), 18, 18);
-
-            var g = _game;
             double floorY = h * 0.88;
 
             // stars in the cabinet
@@ -105,6 +109,11 @@ namespace TeluzaPets.UI
             dc.DrawLine(new Pen(new SolidColorBrush(ColorUtil.Parse("#8A5C33")), 1.2),
                 new Point(bx - 16, by - 4), new Point(bx + 16, by - 4));
 
+            // the marquee, telling you which of the cabinets this is
+            var marquee = new SolidColorBrush(Color.FromArgb(200,
+                (byte)(sweep ? 160 : 191), 246, (byte)(sweep ? 255 : 221)));
+            DrawText(dc, MiniGame.TitleOf(g.Game), 8, marquee, new Point(10, h - 18));
+
             // hud
             string hud = "SCORE " + g.Score.ToString("00");
             DrawText(dc, hud, 9, new SolidColorBrush(Color.FromArgb(210, 191, 246, 221)), new Point(10, 8));
@@ -112,10 +121,13 @@ namespace TeluzaPets.UI
             string time = Math.Max(0, g.Left).ToString("0.0") + "s";
             DrawText(dc, time, 9, new SolidColorBrush(Color.FromArgb(160, 191, 246, 221)), new Point(w - 42, 8));
 
-            for (int i = 0; i < 3; i++)
+            if (!sweep)
             {
-                var c = i < g.Hearts ? ColorUtil.Parse("#FF8FB1") : ColorUtil.Parse("#4A5F58");
-                DrawHeart(dc, w - 14 - i * 13, 34, 5, c);
+                for (int i = 0; i < 3; i++)
+                {
+                    var c = i < g.Hearts ? ColorUtil.Parse("#FF8FB1") : ColorUtil.Parse("#4A5F58");
+                    DrawHeart(dc, w - 14 - i * 13, 34, 5, c);
+                }
             }
 
             if (g.Over)

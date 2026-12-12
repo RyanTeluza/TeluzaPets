@@ -5,6 +5,113 @@ using System.Windows.Media;
 
 namespace TeluzaPets.UI
 {
+    /// <summary>The fixed scatter of the starlight headliner, shared by the shell and its preview tile.</summary>
+    internal static class StarField
+    {
+        /// <summary>Across the cabin.</summary>
+        internal static readonly double[] U =
+        {
+            0.113, 0.268, 0.402, 0.518, 0.671, 0.792, 0.881, 0.191, 0.337, 0.463, 0.604, 0.733, 0.842, 0.945,
+            0.058, 0.229, 0.386, 0.512, 0.649, 0.714, 0.878, 0.152, 0.296, 0.438, 0.575, 0.688, 0.806, 0.922,
+            0.071, 0.353, 0.497, 0.631, 0.764, 0.899, 0.178, 0.415, 0.559, 0.702
+        };
+
+        /// <summary>Along the roof, so the lights sit in a band rather than over the whole cabin.</summary>
+        internal static readonly double[] V =
+        {
+            0.062, 0.118, 0.081, 0.145, 0.094, 0.058, 0.132, 0.206, 0.171, 0.228, 0.196, 0.152, 0.238, 0.104,
+            0.286, 0.312, 0.268, 0.341, 0.296, 0.285, 0.352, 0.384, 0.421, 0.366, 0.438, 0.402, 0.455, 0.318,
+            0.470, 0.505, 0.562, 0.618, 0.664, 0.712, 0.758, 0.806, 0.852, 0.898
+        };
+
+        /// <summary>A real fibre-optic roof has a wide spread: a few bright fibres, most faint.</summary>
+        internal static readonly double[] B =
+        {
+            1.00, 0.55, 0.82, 0.40, 0.95, 0.48, 0.72, 0.35, 0.88, 0.62, 0.44, 0.98, 0.52, 0.78, 0.38,
+            0.66, 0.90, 0.46, 0.84, 0.58, 0.42, 0.96, 0.70, 0.50, 0.86, 0.36, 0.74, 0.56, 0.92, 0.60,
+            0.80, 0.45, 0.68, 0.54, 0.76, 0.94, 0.48, 0.64
+        };
+
+        /// <summary>A slight warm/cool drift: fibre-optic roofs are tuned warm-white, but scatter reads cool.</summary>
+        internal static readonly double[] Hue =
+        {
+            0.00, 0.18, -0.12, 0.22, 0.05, -0.20, 0.10, 0.28, 0.02, -0.08, 0.15, 0.07, -0.18, 0.12,
+            0.24, -0.05, 0.09, -0.22, 0.14, 0.03, 0.20, -0.10, 0.11, -0.15, 0.06, 0.26, -0.02, 0.16,
+            -0.14, 0.08, 0.19, -0.06, 0.13, -0.24, 0.04, 0.22, -0.16, 0.01
+        };
+    }
+    /// <summary>
+    /// A small picture of the case itself, for the settings picker: the same silhouettes the real
+    /// shell is built from, shrunk into a tile.
+    /// </summary>
+    public sealed class ShellSwatch : FrameworkElement
+    {
+        public string Skin { get; set; } = "clear";
+
+        protected override void OnRender(DrawingContext dc)
+        {
+            double w = ActualWidth, h = ActualHeight;
+            if (w < 20 || h < 20) return;
+            var rim = DeviceShell.Rim(w, h);
+
+            if (Skin == "starlight")
+            {
+                dc.DrawGeometry(new SolidColorBrush(Color.FromRgb(16, 17, 21)), null, rim);
+
+                var glow = new RadialGradientBrush
+                {
+                    Center = new Point(0.5, 0.3),
+                    GradientOrigin = new Point(0.5, 0.3),
+                    RadiusX = 0.62,
+                    RadiusY = 0.5
+                };
+                glow.GradientStops.Add(new GradientStop(Color.FromArgb(60, 198, 208, 235), 0));
+                glow.GradientStops.Add(new GradientStop(Color.FromArgb(0, 0, 0, 0), 1));
+                glow.Freeze();
+                dc.DrawGeometry(glow, null, rim);
+
+                dc.PushClip(rim);
+                for (int i = 0; i < StarField.U.Length; i++)
+                {
+                    double x = StarField.U[i] * w, y = StarField.V[i] * h * 0.8 + h * 0.04;
+                    double p = StarField.B[i];
+                    var halo = new RadialGradientBrush
+                    {
+                        Center = new Point(x, y),
+                        GradientOrigin = new Point(x, y),
+                        RadiusX = 1.2 + p * 2.4,
+                        RadiusY = 1.2 + p * 2.4
+                    };
+                    halo.GradientStops.Add(new GradientStop(Color.FromArgb((byte)(200 * p), 240, 246, 255), 0));
+                    halo.GradientStops.Add(new GradientStop(Color.FromArgb(0, 240, 246, 255), 1));
+                    halo.Freeze();
+                    dc.DrawEllipse(halo, null, new Point(x, y), 1.2 + p * 2.4, 1.2 + p * 2.4);
+                    var core = new SolidColorBrush(Color.FromArgb((byte)(255 * p), 255, 255, 255));
+                    core.Freeze();
+                    dc.DrawEllipse(core, null, new Point(x, y), 0.35 + p * 0.5, 0.35 + p * 0.5);
+                }
+                dc.Pop();
+            }
+            else
+            {
+                // clear plastic: the board shows through
+                var glass = new LinearGradientBrush(
+                    Color.FromArgb(44, 225, 248, 250), Color.FromArgb(26, 160, 220, 228), 90);
+                glass.Freeze();
+                dc.DrawGeometry(glass, null, rim);
+
+                var board = DeviceShell.EggShape(w * 0.3, h * 0.34, w * 0.7, h * 0.66, 14, 10);
+                var boardFill = new LinearGradientBrush(Color.FromRgb(10, 31, 33), Color.FromRgb(11, 38, 34), 45);
+                boardFill.Freeze();
+                dc.DrawGeometry(boardFill, new Pen(new SolidColorBrush(Color.FromArgb(90, 80, 158, 134)), 0.7), board);
+            }
+
+            var rimPen = new SolidColorBrush(Color.FromArgb(170, 214, 228, 240));
+            rimPen.Freeze();
+            dc.DrawGeometry(null, new Pen(rimPen, 1.1), rim);
+        }
+    }
+
     /// <summary>
     /// Draws the clear plastic shell and the circuit board living inside it.
     /// Content (LCD, buttons) is layered on top by MainWindow.xaml.
@@ -38,6 +145,21 @@ namespace TeluzaPets.UI
         public static Point LedOnBoard => new Point(BoardW * ChipCx - BoardW * ChipW / 2 + 4.6,
                                                     BoardH * ChipCy - BoardH * ChipH / 2 + 3.6);
 
+        /// <summary>Which finish the case has. "clear" is the see-through plastic, "starlight" the lit headliner.</summary>
+        public string Skin { get; set; } = "clear";
+
+        /// <summary>How far the starlight headliner turns up, 0..1. Comes from the night setting at draw time.</summary>
+        public double StarBrightness { get; set; } = 1;
+
+        /// <summary>The colour the case is dyed. "#FFFFFF" leaves the plastic as it is.</summary>
+        public string Tint { get; set; } = "#FFFFFF";
+
+        /// <summary>
+        /// How strongly the case takes the dye, 0..1. At 0 the plastic stays see-through; at 1 it is a
+        /// solid colour and you can no longer see through it to the desk behind.
+        /// </summary>
+        public double TintStrength { get; set; } = 0;
+
         protected override void OnRender(DrawingContext dc)
         {
             double w = ActualWidth, h = ActualHeight;
@@ -45,7 +167,13 @@ namespace TeluzaPets.UI
             _pixelsPerDip = VisualTreeHelper.GetDpi(this).PixelsPerDip;
 
             var rim = Rim(w, h);
-            var board = Egg(w, h, 10.5, 129, 93);
+            var board = Egg(w, h, 10.5, 97, 93);
+
+            if (Skin == "starlight")
+            {
+                DrawStarlight(dc, w, h, rim);
+                return;
+            }
 
             // ---- clear plastic body (transparent in the middle, frosty at the edges)
             var glass = new LinearGradientBrush
@@ -58,6 +186,32 @@ namespace TeluzaPets.UI
             glass.GradientStops.Add(new GradientStop(Color.FromArgb(34, 160, 220, 228), 1));
             glass.Freeze();
             dc.DrawGeometry(glass, null, rim);
+
+            // ---- the dye. A tinted case is still plastic, so the light still plays across it:
+            // it is darkest at the edges and lifts to let a little of the room through the middle.
+            double dyeAmt = Math.Clamp(TintStrength, 0, 1);
+            if (dyeAmt > 0.01)
+            {
+                var dye = ColorUtil.Parse(Tint, Colors.White);
+                var dyed = new RadialGradientBrush
+                {
+                    Center = new Point(w * 0.5, h * 0.46),
+                    GradientOrigin = new Point(w * 0.5, h * 0.42),
+                    RadiusX = w * 0.72,
+                    RadiusY = h * 0.80
+                };
+                dyed.GradientStops.Add(new GradientStop(Color.FromArgb((byte)(dyeAmt * 150), dye.R, dye.G, dye.B), 0));
+                dyed.GradientStops.Add(new GradientStop(Color.FromArgb((byte)(dyeAmt * 205), dye.R, dye.G, dye.B), 0.55));
+                dyed.GradientStops.Add(new GradientStop(Color.FromArgb((byte)(dyeAmt * 246), dye.R, dye.G, dye.B), 1));
+                dyed.Freeze();
+                dc.DrawGeometry(dyed, null, rim);
+
+                // a moulding crease where the plastic catches the light, so a solid case still reads as plastic
+                dc.PushClip(rim);
+                var crease = ColorUtil.WithAlpha(ColorUtil.Shade(dye, 0.35), (byte)(dyeAmt * 120));
+                dc.DrawGeometry(null, new Pen(crease, 1.2), Egg(w, h, 5.5, 111, 99));
+                dc.Pop();
+            }
 
             // ---- the board
             var boardFill = new LinearGradientBrush
@@ -133,12 +287,12 @@ namespace TeluzaPets.UI
 
             dc.PushTransform(new RotateTransform(-38, w * 0.28, h * 0.08));
             dc.DrawRoundedRectangle(sheen, null,
-                new Rect(-w * 0.30, -h * 0.06, w * 0.95, h * 0.22), 40, 40);
+                new Rect(-w * 0.34, -h * 0.30, w * 1.05, h * 0.46), 40, 40);
             dc.Pop();
 
             dc.PushTransform(new RotateTransform(-38, w * 0.30, h * 0.10));
             dc.DrawRoundedRectangle(Solid(26, 255, 255, 255), null,
-                new Rect(-w * 0.05, h * 0.12, w * 0.55, h * 0.035), 20, 20);
+                new Rect(-w * 0.08, h * 0.06, w * 0.60, h * 0.035), 20, 20);
             dc.Pop();
 
             // bottom edge bounce light
@@ -146,6 +300,251 @@ namespace TeluzaPets.UI
                 Color.FromArgb(0, 220, 250, 250), Color.FromArgb(26, 220, 250, 250), 90);
             bounce.Freeze();
             dc.DrawRectangle(bounce, null, new Rect(0, h * 0.86, w, h * 0.14));
+            dc.Pop();
+        }
+
+        /// <summary>
+        /// The starlight headliner, drawn as light rather than as dots: each star is a tiny hot core,
+        /// a soft halo that falls off faster than a plain gradient, and a long faint spike where light
+        /// catches the hairs of the fabric. The whole thing is masked by the cabin so the lights sit
+        /// in a real interior instead of on a flat panel.
+        /// </summary>
+        private void DrawStarlight(DrawingContext dc, double w, double h, Geometry rim)
+        {
+            double bright = Math.Clamp(StarBrightness, 0.25, 1);
+
+            // ---- the roof: brushed dark headliner, dusted with a fine weave too small to read as lines
+            var cabin = new LinearGradientBrush
+            {
+                StartPoint = new Point(0.3, 0),
+                EndPoint = new Point(0.65, 1)
+            };
+            cabin.GradientStops.Add(new GradientStop(Color.FromRgb(20, 22, 29), 0));
+            cabin.GradientStops.Add(new GradientStop(Color.FromRgb(27, 29, 38), 0.5));
+            cabin.GradientStops.Add(new GradientStop(Color.FromRgb(17, 19, 26), 1));
+            cabin.Freeze();
+            dc.DrawGeometry(cabin, null, rim);
+            dc.PushClip(rim);
+
+            // ---- the light the roof itself throws: a broad wash that falls off from the centre
+            var ambient = new RadialGradientBrush
+            {
+                Center = new Point(0.5, 0.22),
+                GradientOrigin = new Point(0.5, 0.2),
+                RadiusX = 0.95,
+                RadiusY = 0.95
+            };
+            ambient.GradientStops.Add(new GradientStop(Color.FromArgb((byte)(86 * bright), 196, 208, 240), 0));
+            ambient.GradientStops.Add(new GradientStop(Color.FromArgb((byte)(54 * bright), 168, 184, 220), 0.34));
+            ambient.GradientStops.Add(new GradientStop(Color.FromArgb((byte)(30 * bright), 146, 164, 208), 0.66));
+            ambient.GradientStops.Add(new GradientStop(Color.FromArgb((byte)(12 * bright), 128, 148, 196), 1));
+            ambient.Freeze();
+            dc.DrawRectangle(ambient, null, new Rect(0, 0, w, h));
+
+            // the fine dust: many tiny fibres, each with a hairline dropping from it so the roof
+            // reads as fabric with light suspended in it rather than as dots painted on a wall
+            for (int i = 0; i < 420; i++)
+            {
+                double u = (i * 0.61803398875) % 1.0;
+                // two independent strides so the scatter covers the whole cabin with no seam or fold
+                double v = ((i * 0.3711) % 1.0);
+                double x = u * w, y = (0.012 + v * 0.965) * h;
+                double fp = (0.18 + 0.52 * ((i * 0.7321) % 1.0) * ((i * 0.4177) % 1.0)) * bright;
+
+                double mr = 2.0 + fp * 9.0;
+                var mote = new RadialGradientBrush
+                {
+                    Center = new Point(x, y),
+                    GradientOrigin = new Point(x, y),
+                    RadiusX = mr,
+                    RadiusY = mr
+                };
+                mote.GradientStops.Add(new GradientStop(Color.FromArgb(255, 255, 255, 255), 0));
+                mote.GradientStops.Add(new GradientStop(Color.FromArgb((byte)Math.Clamp(190 * fp + 40, 0, 230), 236, 243, 255), 0.20));
+                mote.GradientStops.Add(new GradientStop(Color.FromArgb((byte)Math.Clamp(90 * fp, 0, 100), 220, 232, 255), 0.40));
+                mote.GradientStops.Add(new GradientStop(Color.FromArgb((byte)Math.Clamp(30 * fp, 0, 34), 210, 224, 252), 0.66));
+                mote.GradientStops.Add(new GradientStop(Color.FromArgb(0, 210, 224, 252), 1));
+                mote.Freeze();
+                dc.DrawEllipse(mote, null, new Point(x, y), mr, mr);
+                // a solid white pip, so the fibre is a point of light rather than a smudge
+                dc.DrawEllipse(Solid(255, 255, 255, 255), null, new Point(x, y), 1.05, 1.05);
+
+                // the fibre itself: a hairline hanging down from the light
+                var hair = new LinearGradientBrush(
+                    Color.FromArgb((byte)Math.Clamp(90 + 80 * fp, 0, 170), 238, 244, 255),
+                    Color.FromArgb(0, 226, 236, 255), 90);
+                hair.Freeze();
+                dc.DrawRectangle(hair, null, new Rect(x - 0.4, y + 0.8, 0.8, 2.6 + fp * 3.4));
+            }
+
+            // ---- the stars, drawn as light: halo, hot core, and a spike where a fibre catches the eye
+            for (int i = 0; i < StarField.U.Length; i++)
+            {
+                double x = StarField.U[i] * w;
+                double y = (StarField.V[i] * 0.92 + 0.02) * h;
+                double power = StarField.B[i] * bright;
+                double hue = StarField.Hue[i];
+
+                // each fibre twinkles on its own slow clock, never the whole roof in step
+                power *= 0.88 + 0.12 * Math.Sin(_blinkClock * (0.5 + StarField.B[i] * 0.8) + i * 1.73);
+
+                // warm drift: positive hue toward warm white, negative toward ice
+                byte r = (byte)Math.Clamp(255 - hue * 26, 205, 255);
+                byte g = (byte)Math.Clamp(249 - Math.Abs(hue) * 20, 205, 255);
+                byte b = (byte)Math.Clamp(240 + hue * 30, 205, 255);
+
+                // 1. the wide bleed the fibre throws into the fabric
+                double farR = 11 + power * 22;
+                var far = new RadialGradientBrush
+                {
+                    Center = new Point(x, y),
+                    GradientOrigin = new Point(x, y),
+                    RadiusX = farR,
+                    RadiusY = farR * 0.92
+                };
+                far.GradientStops.Add(new GradientStop(Color.FromArgb((byte)Math.Clamp(80 * power, 0, 120), r, g, b), 0));
+                far.GradientStops.Add(new GradientStop(Color.FromArgb((byte)Math.Clamp(34 * power, 0, 60), r, g, b), 0.40));
+                far.GradientStops.Add(new GradientStop(Color.FromArgb(0, r, g, b), 1));
+                far.Freeze();
+                dc.DrawEllipse(far, null, new Point(x, y), farR, farR * 0.92);
+
+                // 2. the tight halo: a real point of light stays bright most of the way out
+                double haloR = 2.6 + power * 18;
+                var halo = new RadialGradientBrush
+                {
+                    Center = new Point(x, y),
+                    GradientOrigin = new Point(x, y),
+                    RadiusX = haloR,
+                    RadiusY = haloR
+                };
+                halo.GradientStops.Add(new GradientStop(Color.FromArgb(255, 255, 255, 255), 0));
+                halo.GradientStops.Add(new GradientStop(Color.FromArgb((byte)Math.Clamp(215 * power, 0, 240), r, g, b), 0.16));
+                halo.GradientStops.Add(new GradientStop(Color.FromArgb((byte)Math.Clamp(120 * power, 0, 150), r, g, b), 0.38));
+                halo.GradientStops.Add(new GradientStop(Color.FromArgb((byte)Math.Clamp(44 * power, 0, 60), r, g, b), 0.68));
+                halo.GradientStops.Add(new GradientStop(Color.FromArgb(0, r, g, b), 1));
+                halo.Freeze();
+                dc.DrawEllipse(halo, null, new Point(x, y), haloR, haloR);
+
+                // 3. the core: white hot in the middle, tinting at the edge
+                double core = 0.9 + power * 1.2;
+                dc.DrawEllipse(Solid(255, 255, 255, 255), null, new Point(x, y), core, core);
+
+                // 4. the spike: bright stars throw a thin cross of light, as a fibre catches the eye
+                if (StarField.B[i] > 0.75)
+                {
+                    double len = 5 + power * 20;
+                    var spikeV = new LinearGradientBrush(
+                        Color.FromArgb(0, r, g, b), Color.FromArgb(0, r, g, b), 90);
+                    spikeV.GradientStops.Add(new GradientStop(Color.FromArgb(0, r, g, b), 0));
+                    spikeV.GradientStops.Add(new GradientStop(Color.FromArgb((byte)Math.Clamp(190 * power, 0, 230), r, g, b), 0.5));
+                    spikeV.GradientStops.Add(new GradientStop(Color.FromArgb(0, r, g, b), 1));
+                    spikeV.Freeze();
+                    dc.DrawRectangle(spikeV, null, new Rect(x - 0.5, y - len, 1.0, len * 2));
+
+                    var spikeH = new LinearGradientBrush(
+                        Color.FromArgb(0, r, g, b), Color.FromArgb(0, r, g, b), 0);
+                    spikeH.GradientStops.Add(new GradientStop(Color.FromArgb(0, r, g, b), 0));
+                    spikeH.GradientStops.Add(new GradientStop(Color.FromArgb((byte)Math.Clamp(120 * power, 0, 150), r, g, b), 0.5));
+                    spikeH.GradientStops.Add(new GradientStop(Color.FromArgb(0, r, g, b), 1));
+                    spikeH.Freeze();
+                    dc.DrawRectangle(spikeH, null, new Rect(x - len * 0.7, y - 0.45, len * 1.4, 0.9));
+                }
+            }
+
+            // ---- the cabin the lights hang in
+            // windscreen: night sky at the front, so the roof reads as overhead
+            var sky = new LinearGradientBrush(Color.FromArgb(150, 4, 7, 16), Color.FromArgb(0, 4, 7, 16), 90);
+            sky.Freeze();
+            dc.DrawRectangle(sky, null, new Rect(0, 0, w, h * 0.11));
+
+            // the A-pillars sweeping down each side: this is what makes it read as a car interior
+            var pillar = Solid(190, 15, 16, 21);
+            var edgeL = new StreamGeometry();
+            using (var c = edgeL.Open())
+            {
+                c.BeginFigure(new Point(-1, h * 0.70), true, true);
+                c.LineTo(new Point(w * 0.062, h * 0.40), true, false);
+                c.LineTo(new Point(w * 0.030, h * 0.378), true, false);
+                c.LineTo(new Point(-1, h * 0.66), true, false);
+            }
+            edgeL.Freeze();
+            dc.DrawGeometry(pillar, null, edgeL);
+
+            var edgeR = new StreamGeometry();
+            using (var c = edgeR.Open())
+            {
+                c.BeginFigure(new Point(w + 1, h * 0.70), true, true);
+                c.LineTo(new Point(w * 0.938, h * 0.40), true, false);
+                c.LineTo(new Point(w * 0.970, h * 0.378), true, false);
+                c.LineTo(new Point(w + 1, h * 0.66), true, false);
+            }
+            edgeR.Freeze();
+            dc.DrawGeometry(pillar, null, edgeR);
+
+            // the catch-light along each pillar, where the roof light rims the trim
+            var rimL = new Pen(Solid(70, 205, 215, 240), 0.9);
+            dc.DrawLine(rimL, new Point(w * 0.062, h * 0.40), new Point(w * 0.030, h * 0.378));
+            dc.DrawLine(rimL, new Point(w * 0.938, h * 0.40), new Point(w * 0.970, h * 0.378));
+
+            // the rear-view mirror, hanging where it always does
+            dc.DrawLine(new Pen(Solid(120, 40, 44, 52), 2.2), new Point(w * 0.5, h * 0.018), new Point(w * 0.5, h * 0.052));
+            var mirror = new StreamGeometry();
+            using (var c = mirror.Open())
+            {
+                c.BeginFigure(new Point(w * 0.5 - w * 0.085, h * 0.050), true, true);
+                c.LineTo(new Point(w * 0.5 + w * 0.085, h * 0.050), true, false);
+                c.LineTo(new Point(w * 0.5 + w * 0.062, h * 0.098), true, false);
+                c.LineTo(new Point(w * 0.5 - w * 0.062, h * 0.098), true, false);
+            }
+            mirror.Freeze();
+            var mirrorFill = new LinearGradientBrush(Color.FromArgb(190, 26, 30, 38), Color.FromArgb(150, 17, 20, 27), 90);
+            mirrorFill.Freeze();
+            dc.DrawGeometry(mirrorFill, new Pen(Solid(200, 52, 58, 70), 1), mirror);
+
+            // warm spill from the dash, catching the underside of the roof
+            var spill = new LinearGradientBrush(
+                Color.FromArgb(0, 0, 0, 0), Color.FromArgb((byte)Math.Clamp(20 * bright, 0, 34), 232, 214, 190), 270);
+            spill.Freeze();
+            dc.DrawRectangle(spill, null, new Rect(0, h * 0.40, w, h * 0.60));
+
+            dc.Pop();
+
+            // ---- the case: only the edges get tinted, so the little screen stays exactly as bright
+            var shade = new RadialGradientBrush
+            {
+                Center = new Point(w * 0.5, h * 0.5),
+                GradientOrigin = new Point(w * 0.5, h * 0.5),
+                RadiusX = w * 0.80,
+                RadiusY = h * 0.72
+            };
+            shade.GradientStops.Add(new GradientStop(Color.FromArgb(0, 0, 0, 0), 0));
+            shade.GradientStops.Add(new GradientStop(Color.FromArgb(0, 0, 0, 0), 0.58));
+            shade.GradientStops.Add(new GradientStop(Color.FromArgb(104, 10, 12, 18), 1));
+            shade.Freeze();
+            dc.DrawGeometry(shade, null, rim);
+
+            var rimPen = new LinearGradientBrush
+            {
+                StartPoint = new Point(0.1, 0),
+                EndPoint = new Point(0.8, 1)
+            };
+            rimPen.GradientStops.Add(new GradientStop(Color.FromArgb(215, 222, 232, 250), 0));
+            rimPen.GradientStops.Add(new GradientStop(Color.FromArgb(92, 120, 140, 180), 0.5));
+            rimPen.GradientStops.Add(new GradientStop(Color.FromArgb(150, 178, 192, 228), 1));
+            rimPen.Freeze();
+            dc.DrawGeometry(null, new Pen(rimPen, 1.6), rim);
+            dc.DrawGeometry(null, new Pen(Solid(30, 255, 255, 255), 1), Egg(w, h, 4.0, 138, 100));
+
+            // one long polished highlight, as on lacquered plastic
+            dc.PushClip(rim);
+            var sheen = new LinearGradientBrush(Color.FromArgb(0, 255, 255, 255), Color.FromArgb(24, 245, 255, 255), 0);
+            sheen.GradientStops.Add(new GradientStop(Color.FromArgb(0, 255, 255, 255), 0));
+            sheen.GradientStops.Add(new GradientStop(Color.FromArgb(26, 245, 255, 255), 0.5));
+            sheen.GradientStops.Add(new GradientStop(Color.FromArgb(0, 255, 255, 255), 1));
+            sheen.Freeze();
+            dc.PushTransform(new RotateTransform(-38, w * 0.28, h * 0.08));
+            dc.DrawRoundedRectangle(sheen, null, new Rect(-w * 0.30, -h * 0.06, w * 0.95, h * 0.20), 40, 40);
+            dc.Pop();
             dc.Pop();
         }
 

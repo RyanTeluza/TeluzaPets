@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
@@ -39,6 +40,21 @@ namespace TeluzaPets.Core
         /// <summary>Room background drawn behind the buddy.</summary>
         public string Room { get; set; } = "room_meadow";
 
+        /// <summary>Finish of the case itself: "clear" is the see-through plastic, "starlight" the lit headliner.</summary>
+        public string Shell { get; set; } = "clear";
+
+        /// <summary>The finishes the case can be switched between.</summary>
+        public static readonly string[] Shells = { "clear", "starlight" };
+
+        /// <summary>The colour the clear case is dyed, as "#RRGGBB". White leaves the plastic as it is.</summary>
+        public string CaseColor { get; set; } = "#FFFFFF";
+
+        /// <summary>
+        /// How strongly the case takes that colour, 0..1. At 0 the plastic stays see-through; turn it up
+        /// and the case becomes solidly coloured so you can no longer see the desk through it.
+        /// </summary>
+        public double CaseSolid { get; set; } = 0;
+
         /// <summary>True once the player has pressed PLAY and seen their buddy this session.</summary>
         public bool Started { get; set; }
         public string PlayerName { get; set; } = "";
@@ -50,6 +66,21 @@ namespace TeluzaPets.Core
             WindowScale = Math.Clamp(WindowScale, MinScale, MaxScale);
             EffectsVolume = Math.Clamp(EffectsVolume, 0.0, 1.0);
             MusicVolume = Math.Clamp(MusicVolume, 0.0, 1.0);
+            CaseSolid = Math.Clamp(CaseSolid, 0.0, 1.0);
+            if (!IsHexColor(CaseColor)) CaseColor = "#FFFFFF";
+        }
+
+        /// <summary>True if the string is a colour in the "#RRGGBB" form the case expects.</summary>
+        public static bool IsHexColor(string? s)
+        {
+            if (s == null || s.Length != 7 || s[0] != '#') return false;
+            for (int i = 1; i < 7; i++)
+            {
+                char c = s[i];
+                bool hex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+                if (!hex) return false;
+            }
+            return true;
         }
 
         /// <summary>The current audio levels, ready for <see cref="Sound.Apply"/>.</summary>
@@ -153,6 +184,7 @@ namespace TeluzaPets.Core
                 catch (Exception ex)
                 {
                     Log("Load failed for " + path + ": " + ex.Message);
+                    KeepBrokenCopy(path);
                 }
             }
 
@@ -169,11 +201,47 @@ namespace TeluzaPets.Core
                 File.WriteAllText(tmp, json);
                 if (File.Exists(SavePath)) File.Copy(SavePath, BackupPath, true);
                 File.Move(tmp, SavePath, true);
+                RotateDated(SavePath, json);
             }
             catch (Exception ex)
             {
                 Log("Save failed: " + ex);
             }
+        }
+
+        /// <summary>Keeps a copy of every day's save, so a bad session cannot erase weeks of play.</summary>
+        private static void RotateDated(string savePath, string json)
+        {
+            try
+            {
+                var daily = Path.Combine(Dir, "history");
+                Directory.CreateDirectory(daily);
+                var stamp = DateTime.Now.ToString("yyyy-MM-dd");
+                var target = Path.Combine(daily, "save-" + stamp + ".json");
+                File.WriteAllText(target, json);
+
+                // keep the last three weeks, newest first
+                var olds = new DirectoryInfo(daily).GetFiles("save-*.json");
+                if (olds.Length > 21)
+                {
+                    foreach (var f in olds.OrderByDescending(x => x.Name).Skip(21)) f.Delete();
+                }
+            }
+            catch { }
+        }
+
+        /// <summary>Moves a save that will not parse out of the way so it can be looked at later.</summary>
+        private static void KeepBrokenCopy(string path)
+        {
+            try
+            {
+                if (!File.Exists(path)) return;
+                var stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
+                var gone = Path.Combine(Dir, Path.GetFileNameWithoutExtension(path) + ".broken-" + stamp + ".json");
+                File.Move(path, gone, true);
+                Log("Kept unreadable save as " + gone);
+            }
+            catch { }
         }
 
         public static void Log(string message)

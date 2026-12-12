@@ -23,29 +23,29 @@
                 <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
-                    <RowDefinition Height="198" />
+                    <RowDefinition Height="240" />
                     <RowDefinition Height="*" />
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
-                <!-- header -->
-                <Grid Grid.Row="0" Margin="0,20,0,4">
+                <!-- header: the printed brand on the case, above the screen -->
+                <Grid Grid.Row="0" Margin="0,22,0,10">
                     <TextBlock Text="T E L U Z A  &#x00B7;  P E T S" FontFamily="Consolas" FontWeight="Bold"
-                               FontSize="10" Foreground="#D8F8F2" HorizontalAlignment="Center">
+                               FontSize="9.5" Foreground="#D8F8F2" HorizontalAlignment="Center">
                         <TextBlock.Effect>
                             <DropShadowEffect Color="#B0000000" BlurRadius="4" ShadowDepth="1" />
                         </TextBlock.Effect>
                     </TextBlock>
-                    <Ellipse x:Name="Led" Width="7" Height="7" Fill="#8CFFC9"
-                             HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,26,0">
+                    <Ellipse x:Name="Led" Width="6" Height="6" Fill="#8CFFC9"
+                             HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,60,0">
                         <Ellipse.Effect>
                             <DropShadowEffect Color="#8CFFC9" BlurRadius="8" ShadowDepth="0" />
                         </Ellipse.Effect>
                     </Ellipse>
                 </Grid>
 
-                <!-- screen: the same egg shape as the case, so it never pokes out at the corners -->
-                <Border x:Name="ScreenBezel" Grid.Row="1" Margin="12,5,12,0" Background="#CC0C201D" Padding="2"
+                <!-- screen: a big slab with soft corners, filling the face like the real thing -->
+                <Border x:Name="ScreenBezel" Grid.Row="1" Margin="32,2,32,0" Background="#CC0C201D" Padding="3"
                         BorderBrush="#553D7E6D" BorderThickness="1">
                     <Border x:Name="ScreenGlass" Background="#07130D" ClipToBounds="True">
                         <Grid>
@@ -68,6 +68,10 @@
                                         <TextBlock x:Name="ArcadeHint" Text="move to catch the treats" FontSize="8"
                                                    Foreground="#6E9A85" VerticalAlignment="Center" />
                                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                            <Button x:Name="ArcadeSwap" Content="NEXT" FontSize="8.5" Padding="8,4"
+                                                    Style="{StaticResource LcdTile}" Width="Auto" Height="24"
+                                                    Click="OnArcadeSwapClick" Margin="0,0,6,0"
+                                                    ToolTip="Switch to the next cabinet" />
                                             <Button x:Name="ArcadeGo" Content="START" FontSize="8.5" Padding="10,4"
                                                     Style="{StaticResource LcdTile}" Width="Auto" Height="24"
                                                     Click="OnArcadeGoClick" Margin="0,0,6,0" />
@@ -98,37 +102,6 @@
                     </Border>
                 </Border>
 
-                <!-- power / minimize hardware, bottom corners (screwed into the case) -->
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Bottom"
-                            Margin="20,0,0,12">
-                    <Ellipse Width="5" Height="5" Margin="0,1,6,0" VerticalAlignment="Center"
-                             Stroke="#8AB5CEC8" StrokeThickness="1" />
-                    <Button x:Name="PowerButton" Style="{StaticResource CaptionButtonStyle}"
-                            Click="OnPowerClick" ToolTip="Power on / off (Ctrl+Alt+P)">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock x:Name="PowerGlyph" Text="&#x23FB;" FontFamily="Segoe UI Symbol"
-                                       FontSize="9" Foreground="#8CFFC9" VerticalAlignment="Center"
-                                       Margin="0,-1,4,0" />
-                            <TextBlock Text="POWER" Style="{StaticResource DeviceCaption}" FontSize="7.5"
-                                       Foreground="#B9E6DF" Margin="0" VerticalAlignment="Center" />
-                        </StackPanel>
-                    </Button>
-                </StackPanel>
-
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top"
-                            Margin="0,14,20,0">
-                    <Button x:Name="MinimizeButton" Style="{StaticResource CaptionButtonStyle}"
-                            Click="OnMinimizeClick" ToolTip="Minimize to tray (Ctrl+Alt+M to bring it back)">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="&#x02C5;" FontFamily="Segoe UI" FontSize="10" Foreground="#DDFBF4"
-                                       VerticalAlignment="Center" Margin="0,-3,4,0" />
-                            <TextBlock Text="MINIMIZE" Style="{StaticResource DeviceCaption}" FontSize="7.5"
-                                       Foreground="#B9E6DF" Margin="0" VerticalAlignment="Center" />
-                        </StackPanel>
-                    </Button>
-                    <Ellipse Width="5" Height="5" Margin="6,1,0,0" VerticalAlignment="Center"
-                             Stroke="#8AB5CEC8" StrokeThickness="1" />
-                </StackPanel>
 
                 <!-- when the buddy is gone: one big sticker to welcome the next egg -->
                 <Button x:Name="NextEggButton" Grid.Row="2" Visibility="Collapsed" Click="OnNextEggClick"
@@ -156,86 +129,101 @@
                     </StackPanel>
                 </Button>
 
-                <!-- buttons -->
-                <Grid x:Name="ButtonRow" Grid.Row="2" VerticalAlignment="Bottom" Margin="46,0,46,16">
+                <!-- buttons: each cap sits dead centre on its switch socket in the shell -->
+                <Grid x:Name="ButtonRow" Grid.Row="2" VerticalAlignment="Bottom" Margin="22,0,38,19">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition />
                         <ColumnDefinition />
                         <ColumnDefinition />
                     </Grid.ColumnDefinitions>
-
                     <StackPanel Grid.Column="0" HorizontalAlignment="Center">
-                        <Button Style="{StaticResource DeviceButtonStyle}" Click="OnFeedClick" ToolTip="Feed">
-                            <TextBlock Text="A" FontFamily="Consolas" FontWeight="Bold" FontSize="19" />
+                        <Button Style="{StaticResource FaceButtonStyle}" Click="OnFeedClick" ToolTip="Feed">
+                            <TextBlock Text="A" FontFamily="Consolas" FontWeight="Bold" FontSize="12" />
                         </Button>
                         <TextBlock Text="FEED" Style="{StaticResource DeviceCaption}" />
                     </StackPanel>
 
                     <StackPanel Grid.Column="1" HorizontalAlignment="Center">
-                        <Button Style="{StaticResource DeviceButtonStyle}" Click="OnPlayClick" ToolTip="Play">
-                            <TextBlock Text="B" FontFamily="Consolas" FontWeight="Bold" FontSize="19" />
+                        <Button Style="{StaticResource FaceButtonStyle}" HorizontalAlignment="Center" Click="OnPlayClick" ToolTip="PLAY">
+                            <TextBlock Text="B" FontFamily="Consolas" FontWeight="Bold" FontSize="12" />
                         </Button>
                         <TextBlock Text="PLAY" Style="{StaticResource DeviceCaption}" />
+
+                        <!-- little music switch, seated under the middle cap -->
+                    <Button x:Name="MuteButton" Click="OnMuteClick" Height="14" Margin="0,-4,0,0" Width="54"
+                            HorizontalAlignment="Center" Cursor="Hand" ToolTip="Music off">
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <Border x:Name="Shell" CornerRadius="8" Background="#E6072A26"
+                                        BorderBrush="#7A22D6B4" BorderThickness="1" Padding="7,0,6,0">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock x:Name="MuteGlyph" Text="&#x266A;" FontFamily="Segoe UI Symbol"
+                                                   FontSize="9" Foreground="#BFF6DD" VerticalAlignment="Center" />
+                                        <TextBlock x:Name="MuteGlyphOff" Text="&#x266A;" FontFamily="Segoe UI Symbol"
+                                                   FontSize="9" Foreground="#7C9A90" VerticalAlignment="Center"
+                                                   Visibility="Collapsed" />
+                                        <Path x:Name="MuteSlash" Data="M1,13 L12,3" Stroke="#6E9A85" StrokeThickness="1.2"
+                                              VerticalAlignment="Center" Visibility="Collapsed" />
+                                        <TextBlock x:Name="MuteLabel" Text="MUSIC" FontFamily="Consolas" FontWeight="Bold"
+                                                   FontSize="6.5" Foreground="#8FD9C4" Margin="3,0,0,0"
+                                                   VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="Shell" Property="Background" Value="#F20C3A33" />
+                                        <Setter TargetName="Shell" Property="BorderBrush" Value="#7A22D6B4" />
+                                        <Setter TargetName="MuteLabel" Property="Foreground" Value="#D8FFF2" />
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Button.Template>
+                    </Button>
                     </StackPanel>
 
+
                     <StackPanel Grid.Column="2" HorizontalAlignment="Center">
-                        <Button Style="{StaticResource DeviceButtonStyle}" Click="OnMenuClick" ToolTip="Care center">
-                            <TextBlock Text="C" FontFamily="Consolas" FontWeight="Bold" FontSize="19" />
+                        <Button Style="{StaticResource FaceButtonStyle}" HorizontalAlignment="Center" Click="OnMenuClick" ToolTip="MENU">
+                            <TextBlock Text="C" FontFamily="Consolas" FontWeight="Bold" FontSize="12" />
                         </Button>
                         <TextBlock Text="MENU" Style="{StaticResource DeviceCaption}" />
-
-                        <!-- little music switch, tucked right under the menu cap -->
-                        <Button x:Name="MuteButton" Click="OnMuteClick" Height="16" Margin="0,6,0,0"
-                                HorizontalAlignment="Center" Cursor="Hand" ToolTip="Music off">
-                            <Button.Template>
-                                <ControlTemplate TargetType="Button">
-                                    <Border x:Name="Shell" CornerRadius="8" Background="#E6072A26"
-                                            BorderBrush="#7A22D6B4" BorderThickness="1" Padding="7,0,6,0">
-                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                            <TextBlock x:Name="MuteGlyph" Text="&#x266A;" FontFamily="Segoe UI Symbol"
-                                                       FontSize="9" Foreground="#BFF6DD" VerticalAlignment="Center" />
-                                            <TextBlock x:Name="MuteGlyphOff" Text="&#x266A;" FontFamily="Segoe UI Symbol"
-                                                       FontSize="9" Foreground="#7C9A90" VerticalAlignment="Center"
-                                                       Visibility="Collapsed" />
-                                            <Path x:Name="MuteSlash" Data="M1,13 L12,3" Stroke="#6E9A85" StrokeThickness="1.2"
-                                                  VerticalAlignment="Center" Visibility="Collapsed" />
-                                            <TextBlock x:Name="MuteLabel" Text="MUSIC" FontFamily="Consolas" FontWeight="Bold"
-                                                       FontSize="6.5" Foreground="#8FD9C4" Margin="3,0,0,0"
-                                                       VerticalAlignment="Center" />
-                                        </StackPanel>
-                                    </Border>
-                                    <ControlTemplate.Triggers>
-                                        <Trigger Property="IsMouseOver" Value="True">
-                                            <Setter TargetName="Shell" Property="Background" Value="#F20C3A33" />
-                                            <Setter TargetName="Shell" Property="BorderBrush" Value="#7A22D6B4" />
-                                            <Setter TargetName="MuteLabel" Property="Foreground" Value="#D8FFF2" />
-                                        </Trigger>
-                                    </ControlTemplate.Triggers>
-                                </ControlTemplate>
-                            </Button.Template>
-                        </Button>
                     </StackPanel>
 
                 </Grid>
 
-                <!-- footer -->
+                <!-- power / minimize hardware, tucked into the bottom row with the arcade button -->
                 <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Center"
-                            VerticalAlignment="Center" Margin="0,0,0,6">
+                            VerticalAlignment="Center" Margin="0,44,0,0">
+                    <Button x:Name="PowerButton" Style="{StaticResource CaptionButtonStyle}"
+                            Click="OnPowerClick" ToolTip="Power on / off (Ctrl+Alt+P)">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock x:Name="PowerGlyph" Text="&#x23FB;" FontFamily="Segoe UI Symbol"
+                                       FontSize="9" Foreground="#8CFFC9" VerticalAlignment="Center"
+                                       Margin="0,-1,4,0" />
+                            <TextBlock Text="POWER" Style="{StaticResource DeviceCaption}" FontSize="7.5"
+                                       Foreground="#B9E6DF" Margin="0" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="MinimizeButton" Style="{StaticResource CaptionButtonStyle}"
+                            Margin="4,0,0,0"
+                            Click="OnMinimizeClick" ToolTip="Minimize to tray (Ctrl+Alt+M to bring it back)">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="&#x02C5;" FontFamily="Segoe UI" FontSize="10" Foreground="#DDFBF4"
+                                       VerticalAlignment="Center" Margin="0,-3,4,0" />
+                            <TextBlock Text="MINIMIZE" Style="{StaticResource DeviceCaption}" FontSize="7.5"
+                                       Foreground="#B9E6DF" Margin="0" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+                <!-- footer -->
+                <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Left"
+                            VerticalAlignment="Center" Margin="24,0,0,0">
                     <Button x:Name="ArcadeButton" Style="{StaticResource DeviceButtonStyle}"
-                            Width="58" Height="22" VerticalAlignment="Center" Margin="0,0,10,0"
+                            Width="58" Height="22" VerticalAlignment="Center" Margin="0,0,8,0"
                             Click="OnArcadeClick" ToolTip="Snack arcade: play for coins and joy">
                         <TextBlock Text="&#x25B6; ARCADE" FontFamily="Consolas" FontWeight="Bold" FontSize="7.5"
                                    Foreground="#FFD166" />
                     </Button>
-                    <Ellipse Width="2.5" Height="2.5" Fill="#66DFFFFF" Margin="0,0,3,0" />
-                    <Ellipse Width="2.5" Height="2.5" Fill="#66DFFFFF" Margin="0,0,3,0" />
-                    <Ellipse Width="2.5" Height="2.5" Fill="#66DFFFFF" Margin="0,0,3,0" />
-                    <TextBlock Text="drag to move &#x00B7; right-click for quick actions" FontSize="8"
-                               Foreground="#B9E6DF" Margin="7,0,0,0">
-                        <TextBlock.Effect>
-                            <DropShadowEffect Color="#B0000000" BlurRadius="3" ShadowDepth="1" />
-                        </TextBlock.Effect>
-                    </TextBlock>
                 </StackPanel>
                 </Grid>
             </Grid>

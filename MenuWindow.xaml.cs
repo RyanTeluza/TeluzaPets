@@ -759,6 +759,12 @@ namespace TeluzaPets
                 Margin = new Thickness(2, 10, 0, 2)
             });
 
+            AddSection(SettingsPanel, "CASE", "Pick the finish of the little machine itself.");
+
+            AddShellPicker();
+
+            AddCaseColor();
+
             AddSection(SettingsPanel, "WINDOW", "How the device sits on your desktop.");
 
             AddToggle("Always on top", "Keep the pet above other windows.",
@@ -842,8 +848,8 @@ namespace TeluzaPets
             AddToggle("Show stat bars", "The five mini bars along the top of the screen.",
                 () => Settings.ShowBars,
                 v => { Settings.ShowBars = v; _owner.ApplyWindowSettings(); _owner.SaveNow(); });
-
             AddSection(SettingsPanel, "SYSTEM", "Starts, saves and the nuclear option.");
+
 
             AddToggle("Check for updates", "Look for a newer version when the game starts.",
                 () => Settings.CheckUpdates,
@@ -882,6 +888,223 @@ namespace TeluzaPets
             SettingsPanel.Children.Add(reset);
 
             _built = true;
+        }
+
+        /// <summary>
+        /// The case picker: each finish shown as a tiny picture of the device it turns into, so the
+        /// choice is something you look at rather than a word in a dropdown.
+        /// </summary>
+        private void AddShellPicker()
+        {
+            var row = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Margin = new Thickness(0, 0, 0, 14)
+            };
+
+            var tiles = new List<(Border Tile, string Id)>();
+            foreach (string id in AppSettings.Shells)
+            {
+                var tile = new Border
+                {
+                    Width = 116,
+                    Height = 132,
+                    Margin = new Thickness(0, 0, 10, 0),
+                    CornerRadius = new CornerRadius(10),
+                    BorderThickness = new Thickness(1.6),
+                    Background = B("Panel2Brush"),
+                    Child = new UI.ShellSwatch { Skin = id, IsHitTestVisible = false },
+                    Tag = id,
+                    Cursor = System.Windows.Input.Cursors.Hand
+                };
+                ToolTipService.SetToolTip(tile, id == "starlight"
+                    ? "Starlight: the lit headliner finish"
+                    : "Clear: the see-through plastic case");
+                tile.MouseLeftButtonUp += (_, __) =>
+                {
+                    Settings.Shell = id;
+                    _owner.ApplyWindowSettings();
+                    _owner.SaveNow();
+                    Core.Sound.Play("tap", Settings.Sound);
+                    PaintShellTiles(tiles);
+                    if (_caseColorHost != null)
+                    {
+                        _caseColorHost.Visibility = id == "clear" ? Visibility.Visible : Visibility.Collapsed;
+                    }
+                };
+                tiles.Add((tile, id));
+                row.Children.Add(tile);
+            }
+
+            SettingsPanel.Children.Add(row);
+            SettingsPanel.Children.Add(new TextBlock
+            {
+                Text = "Clear is the see-through plastic. Starlight is a lit fibre-optic roof, like the inside of a car at night.",
+                FontSize = 10.5,
+                Foreground = B("MutedBrush"),
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 0, 0, 10)
+            });
+
+            AddCaseColor();
+
+            PaintShellTiles(tiles);
+            _shellTiles = tiles;
+        }
+
+        /// <summary>
+        /// The dye for the clear case: pick any colour, then slide how solid it is. At zero it stays
+        /// see-through, at full the case becomes a solid colour.
+        /// </summary>
+        private void AddCaseColor()
+        {
+            var host = new StackPanel { Margin = new Thickness(0, 0, 0, 4), Visibility = Visibility.Collapsed };
+            _caseColorHost = host;
+            if (Settings.Shell == "clear") host.Visibility = Visibility.Visible;
+
+            var head = new TextBlock
+            {
+                Text = "CASE COLOUR",
+                FontFamily = new FontFamily("Consolas"),
+                FontWeight = FontWeights.Bold,
+                FontSize = 11,
+                Foreground = B("TextBrush"),
+                Margin = new Thickness(0, 0, 0, 6)
+            };
+            host.Children.Add(head);
+
+            string[] palette =
+            {
+                "#FFFFFF", "#C9D6E4", "#F2C6D2", "#F6D08A", "#CDE8A8", "#A8DCE0",
+                "#9CB8FF", "#C3A6F2", "#8A8F98", "#3A3F47", "#1A1C21", "#E8B66B"
+            };
+
+            var swatches = new List<(Border Tile, string Hex)>();
+            var row = new WrapPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 9) };
+            foreach (string hex in palette)
+            {
+                var dot = new Border
+                {
+                    Width = 34,
+                    Height = 34,
+                    Margin = new Thickness(0, 0, 8, 8),
+                    CornerRadius = new CornerRadius(17),
+                    BorderThickness = new Thickness(2),
+                    Background = new SolidColorBrush(ColorUtil.Parse(hex, Colors.White)),
+                    Tag = hex,
+                    Cursor = System.Windows.Input.Cursors.Hand
+                };
+                ToolTipService.SetToolTip(dot, hex == "#FFFFFF" ? "No dye: leave the case as it is" : hex);
+                dot.MouseLeftButtonUp += (_, __) =>
+                {
+                    Settings.CaseColor = hex;
+                    if (Settings.CaseSolid < 0.05) Settings.CaseSolid = 0.55;
+                    _owner.ApplyWindowSettings();
+                    _owner.SaveNow();
+                    Core.Sound.Play("tap", Settings.Sound);
+                    PaintCaseSwatches(swatches);
+                    SyncCaseSolid();
+                };
+                swatches.Add((dot, hex));
+                row.Children.Add(dot);
+            }
+            host.Children.Add(row);
+
+            // any colour at all, not just the ones above
+            var custom = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 168) };
+            custom.Children.Add(new TextBlock
+            {
+                Text = "Any colour",
+                FontSize = 11,
+                Foreground = B("MutedBrush"),
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 8, 0)
+            });
+            var hexBox = new TextBox
+            {
+                Text = Settings.CaseColor,
+                Width = 92,
+                FontFamily = new FontFamily("Consolas"),
+                FontSize = 11,
+                Background = B("Panel2Brush"),
+                Foreground = B("TextBrush"),
+                BorderBrush = B("StrokeBrush"),
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(6, 3, 6, 3)
+            };
+            hexBox.TextChanged += (_, __) =>
+            {
+                string hex = hexBox.Text.Trim();
+                if (!hex.StartsWith("#")) hex = "#" + hex;
+                if (!AppSettings.IsHexColor(hex)) return;
+                Settings.CaseColor = hex.ToUpperInvariant();
+                if (Settings.CaseSolid < 0.05) Settings.CaseSolid = 0.55;
+                _owner.ApplyWindowSettings();
+                PaintCaseSwatches(swatches);
+                SyncCaseSolid();
+            };
+            hexBox.LostKeyboardFocus += (_, __) => _owner.SaveNow();
+            custom.Children.Add(hexBox);
+            host.Children.Add(custom);
+
+            // how solid: 0 keeps the plastic see-through, 1 makes it a painted finish
+            var solid = new Slider
+            {
+                Minimum = 0,
+                Maximum = 1,
+                Value = Settings.CaseSolid,
+                Width = 300,
+                Margin = new Thickness(0, 0, 0, 4)
+            };
+            solid.ValueChanged += (_, e) =>
+            {
+                Settings.CaseSolid = e.NewValue;
+                _owner.ApplyWindowSettings();
+                _owner.SaveNow();
+            };
+            _caseSolid = solid;
+            host.Children.Add(new TextBlock
+            {
+                Text = "Solidity",
+                FontSize = 11,
+                Foreground = B("MutedBrush"),
+                Margin = new Thickness(0, 0, 0, 2)
+            });
+            host.Children.Add(solid);
+
+            SettingsPanel.Children.Add(host);
+        }
+
+        private StackPanel? _caseColorHost;
+        private Slider? _caseSolid;
+
+        private void SyncCaseSolid()
+        {
+            if (_caseSolid == null) return;
+            if (Math.Abs(_caseSolid.Value - Settings.CaseSolid) > 0.001) _caseSolid.Value = Settings.CaseSolid;
+        }
+
+        private void PaintCaseSwatches(List<(Border Tile, string Hex)> swatches)
+        {
+            foreach (var (dot, hex) in swatches)
+            {
+                bool on = string.Equals(Settings.CaseColor, hex, StringComparison.OrdinalIgnoreCase);
+                dot.BorderBrush = on ? B("AccentBrush") : B("StrokeBrush");
+                dot.Opacity = on ? 1.0 : 0.85;
+            }
+        }
+
+        private List<(Border Tile, string Id)> _shellTiles = new();
+
+        private void PaintShellTiles(List<(Border Tile, string Id)> tiles)
+        {
+            var accent = B("AccentBrush");
+            foreach (var (tile, id) in tiles)
+            {
+                bool on = Settings.Shell == id;
+                tile.BorderBrush = on ? accent : B("StrokeBrush");
+                tile.Opacity = on ? 1.0 : 0.72;
+            }
         }
 
         private void AddToggle(string label, string desc, Func<bool> get, Action<bool> onChange)

@@ -111,6 +111,12 @@
             <Setter Property="Height" Value="44" />
         </Style>
 
+        <!-- the three face buttons: small round caps with a raised rim, like the ones on the real machine -->
+        <Style x:Key="FaceButtonStyle" TargetType="Button" BasedOn="{StaticResource DeviceButtonStyle}">
+            <Setter Property="Width" Value="34" />
+            <Setter Property="Height" Value="34" />
+        </Style>
+
         <!-- small round hardware buttons (power / minimize) -->
         <Style x:Key="DeviceRoundButtonStyle" TargetType="Button">
             <Setter Property="Width" Value="38" />

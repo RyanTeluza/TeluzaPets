@@ -61,6 +61,8 @@ namespace TeluzaPets
         private bool _shotTabs;
         private bool _shotPicker;
         private bool _night;
+        private string? _demoShell;
+        private string? _demoCase;
         private bool _shotOff;
         private readonly Random _rnd = new();
 
@@ -112,6 +114,13 @@ namespace TeluzaPets
             _lastStage = Pet.StageId;
 
             Icon = AppIcon.ToImageSource(_appIcon);
+            // a dev shot may pin the finish; a real run uses whatever the player picked
+            if (_demoShell != null) Settings.Shell = _demoShell;
+            if (_demoCase != null)
+            {
+                Settings.CaseColor = _demoCase;
+                if (Settings.CaseSolid <= 0.01) Settings.CaseSolid = 0.75;
+            }
             ApplyWindowSettings();
             _started = _save.Settings.Started || _demo || _selfTest;
             if (!_save.Powered && Pet.Asleep) Pet.ToggleSleep(DateTime.UtcNow);
@@ -226,7 +235,10 @@ namespace TeluzaPets
             PetCanvas.InvalidateVisual();
         }
 
-        /// <summary>The A button on the main menu: roll the egg, then watch it hatch on the glass.</summary>
+        /// <summary>
+        /// The A button on the main menu. A player who already has a buddy carries straight on with it;
+        /// only a first run (or one that was deliberately reset) rolls a fresh egg.
+        /// </summary>
         public void StartFromMenu()
         {
             if (!_gateOpen) return;
@@ -234,9 +246,16 @@ namespace TeluzaPets
             _gateOpen = false;
             PetCanvas.MenuScreen = null;
 
+            if (HasBuddyInProgress)
+            {
+                ContinueSavedBuddy();
+                return;
+            }
+
             RollEggAtGate();
             _started = true;
             _resetPending = false;
+            Settings.Started = true;
             PetCanvas.Bind(Pet, Settings);
             PetCanvas.Rebind();
             PetCanvas.PlayHatchAnimation();
@@ -247,6 +266,39 @@ namespace TeluzaPets
             RebuildTrayMenu();
             if (_powered) _timer.Start();
             Sound.Play("hatch", SoundOn);
+            SaveNow();
+        }
+
+        /// <summary>Picks the buddy back up exactly where it was left, hatching or not.</summary>
+        private void ContinueSavedBuddy()
+        {
+            _started = true;
+            _resetPending = false;
+            Pet.LastTickUnix = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            Pet.Clamp();
+            _lastStage = Pet.StageId;
+
+            PetCanvas.Bind(Pet, Settings);
+            PetCanvas.Rebind();
+            PetCanvas.RefreshTheme();
+            _lastFrame = DateTime.Now;
+            UpdateHud();
+            RebuildTrayMenu();
+            if (_powered) _timer.Start();
+
+            // a buddy that is still an egg keeps hatching on the glass; a hatched one just wakes up
+            if (Pet.IsEgg && Pet.Hatches == 0)
+            {
+                PetCanvas.PlayHatchAnimation();
+                _hatchStarted = DateTime.Now;
+                Sound.Play("hatch", SoundOn);
+            }
+            else
+            {
+                Sound.Play("happy", SoundOn);
+                PetCanvas.ShowMessage("Welcome back, " + Pet.Name + "!", 4);
+            }
+
             SaveNow();
         }
 
@@ -357,6 +409,8 @@ namespace TeluzaPets
                 else if (args[i] == "--drag-test") { _shotMenu = true; MenuWindow.DragTest = true; }
                 else if (args[i] == "--shot-picker") _shotPicker = true;
                 else if (args[i] == "--night") _night = true;
+                else if (args[i] == "--shell" && i + 1 < args.Length) _demoShell = args[++i];
+            else if (args[i] == "--case" && i + 1 < args.Length) _demoCase = args[++i];
                 else if (args[i] == "--shot-off") _shotOff = true;
 
                 else if (args[i] == "--selftest") _selfTest = true;
@@ -715,7 +769,24 @@ namespace TeluzaPets
             if (_tray != null) _tray.Visible = Settings.TrayIcon;
             if (!Settings.TrayIcon && !IsVisible) Show();
 
+            ApplyShell();
             PetCanvas.InvalidateVisual();
+        }
+
+        /// <summary>
+        /// Hands the case finish to the shell drawing. The starlight headliner is lit roof lamp, so it
+        /// dims with the night screen instead of staying at full brightness behind a dark room.
+        /// </summary>
+        public void ApplyShell()
+        {
+            string skin = Settings.Shell;
+            if (!AppSettings.Shells.Contains(skin)) skin = "clear";
+            Shell.Skin = skin;
+            Shell.Tint = Settings.CaseColor;
+            Shell.TintStrength = Settings.CaseSolid;
+            bool night = _night || (Settings.DayNight && (DateTime.Now.Hour >= 20 || DateTime.Now.Hour < 7));
+            Shell.StarBrightness = night && _powered ? 1.0 : 0.55;
+            Shell.InvalidateVisual();
         }
 
         public void SetClickThrough(bool on)
@@ -837,8 +908,6 @@ namespace TeluzaPets
         {
             double scale = Math.Clamp(Settings.WindowScale, AppSettings.MinScale, AppSettings.MaxScale);
             ScreenBezel.Padding = new Thickness(2 + 2 * scale);
-            double lift = 16 + 14 * (1 - scale);
-            ButtonRow.Margin = new Thickness(46, 0, 46, lift);
         }
 
         /// <summary>Called once the case has been measured, so the screen cut has real numbers to work with.</summary>
@@ -956,7 +1025,8 @@ namespace TeluzaPets
 
         public void SaveNow()
         {
-            if (_suppressSave || _demo) return;
+            // a demo or a self test is a throwaway run: it must never write over a real buddy
+            if (_suppressSave || _demo || _selfTest) return;
             SaveWindowPosition();
             SaveManager.Save(_save);
             _lastSave = DateTime.Now;
@@ -1675,10 +1745,28 @@ namespace TeluzaPets
             Arcade.Bind(_arcade);
             if (_arcadeRunning) { _arcadeRunning = false; ArcadeGo.Content = "AGAIN"; }
             else SetArcadeState(false);
-            ArcadeHint.Text = _arcadePlayingAgain ? "again? the treats are waiting" : "move to catch the treats";
+            ArcadeHint.Text = _arcadePlayingAgain ? "again? it's warmed up" : Core.MiniGame.HintOf(_arcade.Game);
         }
 
         private bool _arcadePlayingAgain;
+
+        /// <summary>Steps to the next cabinet and puts it back to its opening state.</summary>
+        private void OnArcadeSwapClick(object sender, RoutedEventArgs e)
+        {
+            Sound.Play("tap", SoundOn);
+            var games = Core.MiniGame.Games;
+            int at = Array.IndexOf(games, _arcade.Game);
+            _arcade.Game = games[(at + 1 + games.Length) % games.Length];
+            _arcadeRunning = false;
+            _arcadePayout = false;
+            _arcadePlayingAgain = false;
+            _arcade.Play();
+            SetArcadeState(false);
+            ArcadeGo.Content = "START";
+            ArcadeHint.Text = Core.MiniGame.HintOf(_arcade.Game);
+            Arcade.Bind(_arcade);
+            Arcade.InvalidateVisual();
+        }
 
         private void OnArcadeGoClick(object sender, RoutedEventArgs e)
         {
@@ -2649,12 +2737,18 @@ namespace TeluzaPets
                     try
                     {
                         OpenArcade();
-                        _arcade.Play();
-                        _arcadeRunning = true;
-                        for (int i = 0; i < 70; i++) _arcade.Update(0.05);
-                        _arcade.Basket = 0.42;
-                        Arcade.InvalidateVisual();
-                        await Task.Delay(500);
+                        foreach (string cab in Core.MiniGame.Games)
+                        {
+                            _arcade.Game = cab;
+                            _arcade.Play();
+                            _arcadeRunning = true;
+                            for (int i = 0; i < 70; i++) _arcade.Update(0.05);
+                            _arcade.Basket = 0.42;
+                            Arcade.Bind(_arcade);
+                            Arcade.InvalidateVisual();
+                            await Task.Delay(400);
+                            CaptureTo(_shotPath.Replace(".png", "-" + cab + ".png"));
+                        }
                     }
                     catch (Exception ex) { SaveManager.Log("arcade shot failed: " + ex); }
                 }

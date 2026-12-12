@@ -496,7 +496,8 @@ namespace TeluzaPets.UI
                 return;
             }
 
-            if (_settings.ShowBars) DrawBars(dc, w);
+            // the header goes on first so the buddy is never hidden behind its own name
+            DrawFooter(dc, w, h);
 
             if (_pet.IsEgg || (_hatchLeft > 1.6))
             {
@@ -508,6 +509,8 @@ namespace TeluzaPets.UI
             }
 
             DrawParticles(dc);
+
+            if (_settings.ShowBars) DrawBars(dc, w, h);
 
             if (_eatLeft > 0 && _eatGlyph.Length > 0)
             {
@@ -527,8 +530,6 @@ namespace TeluzaPets.UI
             {
                 DrawMessage(dc, w, h, _msg, Math.Min(1, _msgLeft / 0.4));
             }
-
-            DrawFooter(dc, w, h);
         }
 
 
@@ -864,42 +865,62 @@ namespace TeluzaPets.UI
             return Math.Min(w, h) * 0.42 * stage * Math.Clamp(_settings.PetScale, 0.7, 1.3);
         }
 
-        private void DrawBars(DrawingContext dc, double w)
+        /// <summary>
+        /// The five vitals, along the bottom of the glass under the buddy. The labels are whole
+        /// words rather than three letter codes, and the bars are tall enough to read across a desk.
+        /// </summary>
+        private void DrawBars(DrawingContext dc, double w, double h)
         {
-            double pad = 10, gap = 5;
+            double pad = 12, gap = 7;
             double bw = (w - pad * 2 - gap * 4) / 5.0;
-            if (bw < 8) return;
+            if (bw < 10) return;
 
             var stats = new (string Label, double Value, Color Color)[]
             {
                 ("FOOD", _pet.Fullness, ColorUtil.Parse("#FFB86B", Colors.Orange)),
                 ("JOY", _pet.Joy, ColorUtil.Parse("#FF8FB1", Colors.Pink)),
-                ("PWR", _pet.Energy, ColorUtil.Parse("#7FD7FF", Colors.LightBlue)),
-                ("HYG", _pet.Hygiene, ColorUtil.Parse("#B3A6FF", Colors.MediumPurple)),
-                ("HP", _pet.Health, ColorUtil.Parse("#7FE7B7", Colors.MintCream))
+                ("POWER", _pet.Energy, ColorUtil.Parse("#7FD7FF", Colors.LightBlue)),
+                ("HYGIENE", _pet.Hygiene, ColorUtil.Parse("#B3A6FF", Colors.MediumPurple)),
+                ("HEALTH", _pet.Health, ColorUtil.Parse("#7FE7B7", Colors.MintCream))
             };
+
+            double barH = 6.5;
+            double labelH = 11;
+            double barY = h - 20 - barH;
+            double labelY = barY - labelH - 1;
 
             for (int i = 0; i < stats.Length; i++)
             {
                 double x = pad + i * (bw + gap);
                 var (label, value, color) = stats[i];
-                if (value < 20)
+                bool low = value < 20;
+                if (low)
                 {
                     double pulse = 0.55 + 0.45 * Math.Sin(_t * 6 + i);
                     color = ColorUtil.Shade(ColorUtil.Parse("#FF6B6B", Colors.Red), pulse * 0.15);
                 }
 
-                var ft = Txt(label, 6.5, ColorUtil.WithAlpha(ColorUtil.Parse("#BFF6DD", Colors.White), 150), FontWeights.Bold);
-                dc.DrawText(ft, new Point(x + (bw - ft.Width) / 2, 5));
+                // the word: sized to the column, shrunk only if the column is genuinely too narrow
+                double size = Math.Clamp(bw / 5.2, 7.5, 10.5);
+                var ft = Txt(label, size, ColorUtil.WithAlpha(ColorUtil.Parse(low ? "#FFC2C2" : "#E4FFF9", Colors.White), 235), FontWeights.Bold);
+                while (ft.Width > bw && size > 5.5)
+                {
+                    size -= 0.4;
+                    ft = Txt(label, size, ColorUtil.WithAlpha(ColorUtil.Parse(low ? "#FFC2C2" : "#E4FFF9", Colors.White), 235), FontWeights.Bold);
+                }
+                dc.DrawText(ft, new Point(x + (bw - ft.Width) / 2, labelY));
 
-                double barY = 15;
-                dc.DrawRoundedRectangle(ColorUtil.WithAlpha(Colors.White, 20), null, new Rect(x, barY, bw, 4.5), 2.2, 2.2);
+                // the bar: a trough, then the fill, both rounded so they read at small sizes
+                dc.DrawRoundedRectangle(ColorUtil.WithAlpha(Colors.White, 30),
+                    new Pen(ColorUtil.WithAlpha(Colors.White, 26), 1),
+                    new Rect(x, barY, bw, barH), barH / 2, barH / 2);
 
                 double fill = Math.Clamp(value / 100.0, 0, 1);
-                if (fill > 0.005)
+                if (fill > 0.004)
                 {
-                    dc.DrawRoundedRectangle(ColorUtil.WithAlpha(color, 235), null,
-                        new Rect(x, barY, Math.Max(2.5, bw * fill), 4.5), 2.2, 2.2);
+                    double fw = Math.Max(barH, bw * fill);
+                    dc.DrawRoundedRectangle(ColorUtil.WithAlpha(color, 245), null,
+                        new Rect(x, barY, fw, barH), barH / 2, barH / 2);
                 }
             }
         }
@@ -1872,7 +1893,8 @@ namespace TeluzaPets.UI
             ft.MaxTextWidth = maxW;
             double pillW = Math.Min(maxW, ft.Width + 18);
             double pillH = 21;
-            double y = h - 44;
+            // the bars own the bottom of the glass; the message floats just above them
+            double y = _settings.ShowBars ? h - 78 : h - 44;
             var rect = new Rect((w - pillW) / 2, y, pillW, pillH);
             dc.DrawRoundedRectangle(
                 ColorUtil.WithAlpha(ColorUtil.Parse("#08170F", Colors.Black), (byte)(220 * alpha)),
@@ -1882,6 +1904,7 @@ namespace TeluzaPets.UI
             dc.DrawText(ft, new Point(rect.X + (pillW - ft.Width) / 2, y + (pillH - ft.Height) / 2));
         }
 
+        /// <summary>Who the buddy is and what you have: a header above the buddy, not a footer under it.</summary>
         private void DrawFooter(DrawingContext dc, double w, double h)
         {
             var mint = ColorUtil.Parse("#BFF6DD", Colors.White);
@@ -1890,9 +1913,9 @@ namespace TeluzaPets.UI
                 ? name.ToUpperInvariant() + " \u00B7 " + "RESTING".ToUpperInvariant()
                 : name.ToUpperInvariant() + " \u00B7 " + _pet.StageName.ToUpperInvariant();
 
-            var ftLeft = Txt(left, 8, ColorUtil.WithAlpha(mint, 190), FontWeights.Bold);
-            dc.DrawText(ftLeft, new Point(12, h - 15));
-
+            double top = 22;
+            var ftLeft = Txt(left, 10.5, ColorUtil.WithAlpha(mint, 235), FontWeights.Bold);
+            dc.DrawText(ftLeft, new Point(14, top));
             // a small job tag floats above the name, so you can see the buddy is at work
             var job = GameData.JobOf(_pet.JobId);
             if (job != null && !_pet.Dead && GameData.CanWork(_pet.StageId))
@@ -1901,7 +1924,7 @@ namespace TeluzaPets.UI
                 string tag = job.Icon + "  " + job.Name.ToUpperInvariant();
                 var ftJob = Txt(tag, 7, ColorUtil.WithAlpha(ColorUtil.Parse(job.Color, Colors.White), (byte)(sleeping ? 150 : 225)), FontWeights.Bold);
                 double tw = ftJob.Width + 14, th = 14;
-                double tx = 12, ty = h - 15 - th - 4;
+                double tx = 14, ty = top + 15;
                 var col = ColorUtil.Parse(job.Color, Colors.White);
                 dc.DrawRoundedRectangle(
                     ColorUtil.WithAlpha(ColorUtil.Parse("#08170F", Colors.Black), 200),
@@ -1910,8 +1933,19 @@ namespace TeluzaPets.UI
                 dc.DrawText(ftJob, new Point(tx + 7, ty + (th - ftJob.Height) / 2));
             }
 
-            var ftRight = Txt("\u25CE " + _pet.Coins, 8, ColorUtil.WithAlpha(ColorUtil.Parse("#FFD166", Colors.Gold), 210), FontWeights.Bold);
-            dc.DrawText(ftRight, new Point(w - 12 - ftRight.Width, h - 15));
+            var ftRight = Txt("\u25CE " + _pet.Coins, 10.5, ColorUtil.WithAlpha(ColorUtil.Parse("#FFD166", Colors.Gold), 250), FontWeights.Bold);
+            dc.DrawText(ftRight, new Point(w - 14 - ftRight.Width, top));
+        }
+
+        /// <summary>
+        /// Small type on a busy little screen needs an edge, so labels are drawn with a soft dark
+        /// halo underneath. Nothing else changed: this is still Consolas at the same sizes.
+        /// </summary>
+        private void DrawLabel(DrawingContext dc, FormattedText ft, Point at, double size)
+        {
+            var shadow = Txt(ft.Text, size, ColorUtil.WithAlpha(ColorUtil.Parse("#04120A", Colors.Black), 220), FontWeights.Bold);
+            dc.DrawText(shadow, new Point(at.X + 0.7, at.Y + 0.8));
+            dc.DrawText(ft, at);
         }
 
         private FormattedText Txt(string text, double size, Brush brush, FontWeight weight, string font = "Consolas")

@@ -130,7 +130,7 @@
                 </Button>
 
                 <!-- buttons: each cap sits dead centre on its switch socket in the shell -->
-                <Grid x:Name="ButtonRow" Grid.Row="2" VerticalAlignment="Bottom" Margin="22,0,38,19">
+                <Grid x:Name="ButtonRow" Grid.Row="2" VerticalAlignment="Bottom" Margin="22,0,38,-2">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition />
                         <ColumnDefinition />
@@ -149,36 +149,6 @@
                         </Button>
                         <TextBlock Text="PLAY" Style="{StaticResource DeviceCaption}" />
 
-                        <!-- little music switch, seated under the middle cap -->
-                    <Button x:Name="MuteButton" Click="OnMuteClick" Height="14" Margin="0,-4,0,0" Width="54"
-                            HorizontalAlignment="Center" Cursor="Hand" ToolTip="Music off">
-                        <Button.Template>
-                            <ControlTemplate TargetType="Button">
-                                <Border x:Name="Shell" CornerRadius="8" Background="#E6072A26"
-                                        BorderBrush="#7A22D6B4" BorderThickness="1" Padding="7,0,6,0">
-                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                        <TextBlock x:Name="MuteGlyph" Text="&#x266A;" FontFamily="Segoe UI Symbol"
-                                                   FontSize="9" Foreground="#BFF6DD" VerticalAlignment="Center" />
-                                        <TextBlock x:Name="MuteGlyphOff" Text="&#x266A;" FontFamily="Segoe UI Symbol"
-                                                   FontSize="9" Foreground="#7C9A90" VerticalAlignment="Center"
-                                                   Visibility="Collapsed" />
-                                        <Path x:Name="MuteSlash" Data="M1,13 L12,3" Stroke="#6E9A85" StrokeThickness="1.2"
-                                              VerticalAlignment="Center" Visibility="Collapsed" />
-                                        <TextBlock x:Name="MuteLabel" Text="MUSIC" FontFamily="Consolas" FontWeight="Bold"
-                                                   FontSize="6.5" Foreground="#8FD9C4" Margin="3,0,0,0"
-                                                   VerticalAlignment="Center" />
-                                    </StackPanel>
-                                </Border>
-                                <ControlTemplate.Triggers>
-                                    <Trigger Property="IsMouseOver" Value="True">
-                                        <Setter TargetName="Shell" Property="Background" Value="#F20C3A33" />
-                                        <Setter TargetName="Shell" Property="BorderBrush" Value="#7A22D6B4" />
-                                        <Setter TargetName="MuteLabel" Property="Foreground" Value="#D8FFF2" />
-                                    </Trigger>
-                                </ControlTemplate.Triggers>
-                            </ControlTemplate>
-                        </Button.Template>
-                    </Button>
                     </StackPanel>
 
 
@@ -223,6 +193,33 @@
                             Click="OnArcadeClick" ToolTip="Snack arcade: play for coins and joy">
                         <TextBlock Text="&#x25B6; ARCADE" FontFamily="Consolas" FontWeight="Bold" FontSize="7.5"
                                    Foreground="#FFD166" />
+                    </Button>
+                    <!-- music toggle, seated beside the arcade chip -->
+                    <Button x:Name="MuteButton" Click="OnMuteClick" Height="22" Width="54" Margin="0,0,8,0"
+                            VerticalAlignment="Center" HorizontalAlignment="Center" Cursor="Hand"
+                            ToolTip="Music off">
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <Border x:Name="Shell" CornerRadius="8" Background="#E6072A26"
+                                        BorderBrush="#7A22D6B4" BorderThickness="1" Padding="4,0,4,0">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center"
+                                                HorizontalAlignment="Center">
+                                        <TextBlock x:Name="MuteGlyph" Text="&#x266A;" FontFamily="Segoe UI Symbol"
+                                                   FontSize="9" Foreground="#BFF6DD" VerticalAlignment="Center" />
+                                        <TextBlock x:Name="MuteLabel" Text="ON" FontFamily="Consolas"
+                                                   FontWeight="Bold" FontSize="6.5" Foreground="#8FD9C4"
+                                                   Margin="3,0,0,0" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="Shell" Property="Background" Value="#F20C3A33" />
+                                        <Setter TargetName="Shell" Property="BorderBrush" Value="#7A22D6B4" />
+                                        <Setter TargetName="MuteLabel" Property="Foreground" Value="#D8FFF2" />
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Button.Template>
                     </Button>
                 </StackPanel>
                 </Grid>

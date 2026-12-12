@@ -1811,12 +1811,12 @@ namespace TeluzaPets
             if (running)
             {
                 _arcade.Play();
-                ArcadeHint.Text = "catch the cake & candy, dodge the coffee";
+                ArcadeHint.Text = Core.MiniGame.HintOf(_arcade.Game);
                 ArcadeGo.Content = "PAUSE";
             }
             else
             {
-                ArcadeHint.Text = "move to catch the treats";
+                ArcadeHint.Text = Core.MiniGame.HintOf(_arcade.Game);
                 ArcadeGo.Content = "START";
             }
             Arcade.InvalidateVisual();
@@ -2736,19 +2736,23 @@ namespace TeluzaPets
                 {
                     try
                     {
-                        OpenArcade();
+                        // show the cabinet itself; the in-game door has to wait for the egg, which is
+                        // not what a cabinet shot is for
+                        ArcadePanel.Visibility = Visibility.Visible;
                         foreach (string cab in Core.MiniGame.Games)
                         {
                             _arcade.Game = cab;
                             _arcade.Play();
-                            _arcadeRunning = true;
                             for (int i = 0; i < 70; i++) _arcade.Update(0.05);
                             _arcade.Basket = 0.42;
                             Arcade.Bind(_arcade);
+                            SetArcadeState(true);
+                            ArcadeGo.Content = "START";
                             Arcade.InvalidateVisual();
                             await Task.Delay(400);
                             CaptureTo(_shotPath.Replace(".png", "-" + cab + ".png"));
                         }
+                        ArcadePanel.Visibility = Visibility.Collapsed;
                     }
                     catch (Exception ex) { SaveManager.Log("arcade shot failed: " + ex); }
                 }

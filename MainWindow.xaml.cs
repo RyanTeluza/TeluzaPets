@@ -60,6 +60,7 @@ namespace TeluzaPets
 
         private bool _shotTabs;
         private bool _shotCabinets;
+        private bool _shotDead;
         private bool _shotPicker;
         private bool _night;
         private string? _demoShell;
@@ -422,6 +423,7 @@ namespace TeluzaPets
                 else if (args[i] == "--room" && i + 1 < args.Length) _demoRoom = args[++i];
                 else if (args[i] == "--shot-gate") _shotGate = true;
             else if (args[i] == "--shot-cabinets") _shotCabinets = true;
+                else if (args[i] == "--shot-dead") _shotDead = true;
                 else if (args[i] == "--shot-title") _shotTitle = true;
                 else if (args[i] == "--shot-after") _shotAfter = true;
                 else if (args[i] == "--job") _demoJob = true;
@@ -1151,6 +1153,14 @@ namespace TeluzaPets
         }
 
         // ------------------------------------------------------------------ actions
+        // walks the visual tree: used by the sweep to prove a control really sits on the glass
+        private static bool IsDescendantOf(DependencyObject child, DependencyObject ancestor)
+        {
+            for (var node = child; node != null; node = System.Windows.Media.VisualTreeHelper.GetParent(node))
+                if (ReferenceEquals(node, ancestor)) return true;
+            return false;
+        }
+
         private void OnNextEggClick(object sender, RoutedEventArgs e)
         {
             Sound.Play("hatch", SoundOn);
@@ -2612,6 +2622,34 @@ namespace TeluzaPets
                     OnBuddyDied();
                     return Graves.Count + " stones (was " + g + "), coins " + Pet.Coins;
                 });
+
+                // the sticker that offers a new egg has to sit ON the glass, be actually visible,
+                // and stay clear of the B button: a dead buddy used to look like a powered-off device
+                UpdateHud();
+                UpdateLayout();
+                bool hasSticker = NextEggButton != null && NextEggButton.Visibility == Visibility.Visible;
+                Check("dead buddy shows a hatching sticker", hasSticker && Pet.Dead,
+                    "dead=" + Pet.Dead + " visible=" + (NextEggButton?.Visibility.ToString() ?? "null"));
+                Check("hatching sticker sits on the glass", hasSticker && IsDescendantOf(NextEggButton, ScreenGlass),
+                    "onGlass=" + (NextEggButton != null && IsDescendantOf(NextEggButton, ScreenGlass)));
+                if (hasSticker)
+                {
+                    var spot = NextEggButton.TransformToAncestor(this)
+                        .TransformBounds(new Rect(0, 0, NextEggButton.ActualWidth, NextEggButton.ActualHeight));
+                    var glass = ScreenGlass.TransformToAncestor(this)
+                        .TransformBounds(new Rect(0, 0, ScreenGlass.ActualWidth, ScreenGlass.ActualHeight));
+                    bool insideGlass = spot.Top >= glass.Top - 0.5 && spot.Bottom <= glass.Bottom + 0.5 &&
+                                       spot.Left >= glass.Left - 0.5 && spot.Right <= glass.Right + 0.5;
+                    Check("hatching sticker stays on the screen", insideGlass,
+                        "sticker=" + spot.Top.ToString("F0") + "-" + spot.Bottom.ToString("F0") +
+                        " glass=" + glass.Top.ToString("F0") + "-" + glass.Bottom.ToString("F0"));
+                    // a sticker that stretches across the whole glass is the bug this guards
+                    Check("hatching sticker is sized to its content",
+                        spot.Width >= 70 && spot.Height >= 40 &&
+                        spot.Width <= glass.Width * 0.8 && spot.Height <= glass.Height * 0.8,
+                        "sticker=" + spot.Width.ToString("F0") + "x" + spot.Height.ToString("F0") +
+                        " glass=" + glass.Width.ToString("F0") + "x" + glass.Height.ToString("F0"));
+                }
                 Step("new egg by hand", () => { HatchNextBuddy(); return Pet.Name + " " + Pet.StageId + " dead=" + Pet.Dead; });
 
                 if (_sweep) await RunSweep(results);
@@ -3276,6 +3314,18 @@ namespace TeluzaPets
                 }
 
                 if (_shotOff) TogglePower();
+                if (_shotDead)
+                {
+                    // walk through the front door so the dead state lands on the pet screen
+                    if (_gateOpen) { StartFromMenu(); await Task.Delay(2600); }
+                    for (int w2 = 0; w2 < 40 && Hatching; w2++) await Task.Delay(250);
+                    // the screen a player actually sees after a buddy starves, sticker and all
+                    Pet.Fullness = 0; Pet.Health = 0; Pet.Dead = true;
+                    Pet.DeathReason = "hungry";
+                    Pet.Epitaph = "At least the treats were nice to look at.";
+                    _deadHandled = _runGen;
+                    UpdateHud();
+                }
                 await Task.Delay(1800); // let the power-down fade finish
 
                 // settle the message layer, then hide it: screenshots should show the game, not stubs

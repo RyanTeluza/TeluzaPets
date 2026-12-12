@@ -2,6 +2,7 @@ Teluza Pets %VER%
 
 ### What's new in this version
 
+- **A dead buddy no longer looks like a switched-off device.** When a buddy passed away, the "Hatch a new egg" button was landing on the case over the B button instead of on the screen, and the gravestone was being painted out by the sky behind it. So the glass went blank and there was no obvious way forward. The button now sits on the screen under the stone, is clearly lit, and says *tap here to start again*; the stone and its epitaph are visible again.
 - **Two new arcade cabinets.** *Bumper Bounce* keeps a little pod flying through a scrolling wall of gaps, and *Beat Drop* is a three-lane rhythm game where late taps cost a heart. Both pay out coins like the rest of the arcade.
 - **An achievement for every cabinet.** Each machine now has its own badge once you have played it five times, plus **Arcade Owner** for having a go on all six (50 coins). The cabinet menu was tightened up so all six machines fit on the screen at once instead of hiding two behind a scrollbar.
 - **A model plate on the case.** The top of the shell is engraved `TP-64 HANDHELD` instead of repeating the name a third time on the start screen.

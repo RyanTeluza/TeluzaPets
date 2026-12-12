@@ -1220,6 +1220,28 @@ namespace TeluzaPets
                                       " value=" + slider.Value.ToString("0.000") +
                                       " frozen=" + clock.Elapsed.TotalMilliseconds.ToString("0") + "ms");
             }
+
+            // the sound switch: click it like a hand would and prove it takes effect and sticks
+            var soundToggle = _toggles.FirstOrDefault(t => t.Get() == Settings.Sound).Box;
+            foreach (var (box, get) in _toggles)
+            {
+                bool before = get();
+                box.IsChecked = !before;
+                await System.Threading.Tasks.Task.Delay(120);
+                bool after = get();
+                Core.SaveManager.Log("toggle " + (box.Content as StackPanel)?.Children.OfType<TextBlock>().FirstOrDefault()?.Text +
+                                      " " + before + "->" + after);
+                box.IsChecked = before;
+                await System.Threading.Tasks.Task.Delay(80);
+            }
+
+            // and the audio engine has to agree: on = audible, off = silent
+            Settings.Sound = true; _owner.ApplyAudio();
+            double onGain = Core.Sound.EffectsGain;
+            Settings.Sound = false; _owner.ApplyAudio();
+            double offGain = Core.Sound.EffectsGain;
+            Settings.Sound = true; _owner.ApplyAudio();
+            Core.SaveManager.Log("audio gain on=" + onGain.ToString("0.000") + " off=" + offGain.ToString("0.000"));
             await System.Threading.Tasks.Task.Delay(500);
             Core.SaveManager.Log("final window = " + _owner.Width.ToString("0") + "x" + _owner.Height.ToString("0") +
                                   " scale=" + _owner.Settings.WindowScale.ToString("0.00"));

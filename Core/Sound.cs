@@ -164,6 +164,7 @@ namespace TeluzaPets.Core
             // the purge sat waiting on its own buffer (~760ms every time the tune was restarted).
             GC.KeepAlive(_musicWav);
             HaltTune();
+            if (_musicPin.IsAllocated) _musicPin.Free();
             _musicWav = null;
         }
 
@@ -188,15 +189,22 @@ namespace TeluzaPets.Core
         public static void Play(string id, bool enabled)
         {
             if (!enabled) return;
+            // check for silence before rendering: a muted game should not build a wave at all
+            if (EffectsGain <= 0.001) return;
             try
             {
                 var wav = Wave(id, EffectsGain);
                 if (wav == null) return;
-                // 0 volume means silence; skip it so a muted game makes no noise at all
-                if (EffectsGain <= 0.001) return;
                 _effectsWav = wav;   // held, so the buffer outlives the call
                 _playing = wav;
-                PlaySoundNative(Marshal.UnsafeAddrOfPinnedArrayElement(wav, 0), IntPtr.Zero, SndMemory | SndAsync | SndNoDefault);
+                // pin the buffer for the duration of the call: the interop reads it as raw memory,
+                // so it must not move under the garbage collector mid-play
+                var pin = GCHandle.Alloc(wav, GCHandleType.Pinned);
+                try
+                {
+                    PlaySoundNative(pin.AddrOfPinnedObject(), IntPtr.Zero, SndMemory | SndAsync | SndNoDefault);
+                }
+                finally { pin.Free(); }
             }
             catch { /* never let audio break the pet */ }
         }
@@ -282,6 +290,9 @@ namespace TeluzaPets.Core
 
         public static bool MusicPlaying { get; private set; }
 
+        /// <summary>Holds the looped buffer still while winmm reads it.</summary>
+        private static GCHandle _musicPin;
+
         /// <summary>
         /// The loudest sample of the tune as it is playing now, as a fraction of full scale. The
         /// self-test watches it while the music slider comes down, to prove the fade never kills it.
@@ -332,7 +343,11 @@ namespace TeluzaPets.Core
             }
             try
             {
-                PlaySoundNative(Marshal.UnsafeAddrOfPinnedArrayElement(_musicWav, 0), IntPtr.Zero,
+                // the loop is read straight out of this buffer, so it has to stay put: a live tune
+                // is pinned for as long as it plays, not just for the call
+                _musicPin.Free();
+                _musicPin = GCHandle.Alloc(_musicWav, GCHandleType.Pinned);
+                PlaySoundNative(_musicPin.AddrOfPinnedObject(), IntPtr.Zero,
                     SndMemory | SndAsync | SndLoop | SndNoDefault);
             }
             catch { }

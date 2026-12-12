@@ -2839,6 +2839,42 @@ namespace TeluzaPets
                 Settings.Sound = false; ApplyAudio(persist: false);
                 Settings.Sound = was; ApplyAudio(persist: false);
                 Check("sound switch restores", Settings.Sound == was, "was=" + was + " now=" + Settings.Sound);
+
+                // the switch has to silence real audio, not just a flag: on = a wave is built and
+                // handed to winmm, off = nothing at all comes out
+                bool wasMuted = Settings.Muted;
+                Settings.Muted = false;
+                Settings.Sound = true; ApplyAudio(persist: false);
+                double gainOn = Sound.EffectsGain;
+                var wavOn = Sound.Wave("tap", gainOn);
+                Settings.Sound = false; ApplyAudio(persist: false);
+                double gainOff = Sound.EffectsGain;
+                Settings.Sound = was; Settings.Muted = wasMuted; ApplyAudio(persist: false);
+                int peakOn = 0;
+                if (wavOn != null)
+                    for (int k = 44; k + 1 < wavOn.Length; k += 2)
+                        peakOn = Math.Max(peakOn, Math.Abs((int)BitConverter.ToInt16(wavOn, k)));
+                Check("sound switch really silences the audio",
+                    gainOn > 0.01 && gainOff <= 0.001 && peakOn > 1000,
+                    "gain on=" + gainOn.ToString("0.000") + " off=" + gainOff.ToString("0.000") +
+                    " wavePeak=" + peakOn);
+
+                // every effect the game can ask for has to exist and be audible
+                var missing = new List<string>();
+                var quiet = new List<string>();
+                foreach (string fx in new[] { "click", "tap", "pet", "happy", "eat", "coin", "hatch",
+                                              "evolve", "achieve", "error", "pop", "sad", "sleep", "wake",
+                                              "bubble", "win" })
+                {
+                    var w = Sound.Wave(fx, 0.5);
+                    if (w == null) { missing.Add(fx); continue; }
+                    int pk = 0;
+                    for (int k = 44; k + 1 < w.Length; k += 2) pk = Math.Max(pk, Math.Abs((int)BitConverter.ToInt16(w, k)));
+                    if (pk < 1000) quiet.Add(fx + "=" + pk);
+                }
+                Check("every effect makes an audible wave",
+                    missing.Count == 0 && quiet.Count == 0,
+                    "missing=[" + string.Join(",", missing) + "] silent=[" + string.Join(",", quiet) + "]");
                 return "was=" + was;
             });
             Step("day and night", () =>

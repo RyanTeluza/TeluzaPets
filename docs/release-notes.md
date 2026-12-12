@@ -2,6 +2,7 @@ Teluza Pets %VER%
 
 ### What's new in this version
 
+- **Sound is steadier.** The tiny synthesized effects are now handed to Windows from memory that is held still for the whole call, and a switched-off game no longer builds a wave just to throw it away. The looping tune is pinned for as long as it plays, so a device change or a busy moment can no longer cut it short mid-bar. Every one of the sixteen sounds is now checked to actually produce an audible wave, and the on/off switch is checked to produce real silence rather than just flipping a flag.
 - **A dead buddy no longer looks like a switched-off device.** When a buddy passed away, the "Hatch a new egg" button was landing on the case over the B button instead of on the screen, and the gravestone was being painted out by the sky behind it. So the glass went blank and there was no obvious way forward. The button now sits on the screen under the stone, is clearly lit, and says *tap here to start again*; the stone and its epitaph are visible again.
 - **Two new arcade cabinets.** *Bumper Bounce* keeps a little pod flying through a scrolling wall of gaps, and *Beat Drop* is a three-lane rhythm game where late taps cost a heart. Both pay out coins like the rest of the arcade.
 - **An achievement for every cabinet.** Each machine now has its own badge once you have played it five times, plus **Arcade Owner** for having a go on all six (50 coins). The cabinet menu was tightened up so all six machines fit on the screen at once instead of hiding two behind a scrollbar.

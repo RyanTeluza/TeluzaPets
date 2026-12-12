@@ -7,6 +7,9 @@ obj/
 publish/
 releases/
 
+# the copy in the project folder is a local convenience build
+Teluza Pets.exe
+
 # editing and OS noise
 .vs/
 *.suo

@@ -59,6 +59,7 @@ namespace TeluzaPets
         private bool _shotArcade;
 
         private bool _shotTabs;
+        private bool _shotCabinets;
         private bool _shotPicker;
         private bool _night;
         private string? _demoShell;
@@ -420,6 +421,7 @@ namespace TeluzaPets
                 else if (args[i] == "--sleep") _demoSleep = true;
                 else if (args[i] == "--room" && i + 1 < args.Length) _demoRoom = args[++i];
                 else if (args[i] == "--shot-gate") _shotGate = true;
+            else if (args[i] == "--shot-cabinets") _shotCabinets = true;
                 else if (args[i] == "--shot-title") _shotTitle = true;
                 else if (args[i] == "--shot-after") _shotAfter = true;
                 else if (args[i] == "--job") _demoJob = true;
@@ -1742,8 +1744,102 @@ namespace TeluzaPets
         {
             Sound.Play("click", SoundOn);
             if (!_powered) { PetCanvas.ShowMessage("zzZ... it's powered off.", 2.5); return; }
-            OpenArcade();
+            if (_gateOpen || Hatching) return;
+            ShowCabinets();
         }
+
+        /// <summary>The cabinet picker: every game the arcade has, before anything starts running.</summary>
+        public void ShowCabinets()
+        {
+            ClosePicker();
+            BuildCabinetTiles();
+            ArcadePanel.Visibility = Visibility.Collapsed;
+            CabinetLayer.Visibility = Visibility.Visible;
+            _arcadeRunning = false;
+        }
+
+        public void HideCabinets() => CabinetLayer.Visibility = Visibility.Collapsed;
+
+        private void BuildCabinetTiles()
+        {
+            CabinetItems.Children.Clear();
+            foreach (string cab in Core.MiniGame.Games)
+                CabinetItems.Children.Add(MakeCabinetTile(cab));
+        }
+
+        private Button MakeCabinetTile(string cab)
+        {
+            var stack = new StackPanel();
+            stack.Children.Add(new TextBlock
+            {
+                Text = Core.MiniGame.TitleOf(cab),
+                FontFamily = new FontFamily("Consolas"),
+                FontWeight = FontWeights.Bold,
+                FontSize = 8,
+                TextWrapping = TextWrapping.Wrap,
+                Foreground = new SolidColorBrush(ColorUtil.Parse("#BFF6DD")),
+            });
+            stack.Children.Add(new TextBlock
+            {
+                Text = Core.MiniGame.HintOf(cab),
+                FontSize = 6.5,
+                TextWrapping = TextWrapping.Wrap,
+                Width = 62,
+                Margin = new Thickness(0, 3, 0, 4),
+                Foreground = new SolidColorBrush(ColorUtil.Parse("#6E9A85")),
+            });
+            stack.Children.Add(new TextBlock
+            {
+                Text = cab == _arcade.Game ? "last played" : "tap to play",
+                FontFamily = new FontFamily("Consolas"),
+                FontSize = 7,
+                Foreground = new SolidColorBrush(ColorUtil.Parse(cab == _arcade.Game ? "#FFD166" : "#4E7A64")),
+            });
+
+            var b = new Button
+            {
+                Content = stack,
+                Style = (Style)FindResource("LcdTile"),
+                Width = 74,
+                Height = 78,
+                Margin = new Thickness(0, 0, 5, 5),
+                Padding = new Thickness(5, 5, 5, 5),
+                HorizontalContentAlignment = HorizontalAlignment.Left,
+                Tag = cab,
+                ToolTip = Core.MiniGame.HintOf(cab),
+            };
+            b.Click += OnCabinetClick;
+            return b;
+        }
+
+        private void OnCabinetClick(object sender, RoutedEventArgs e)
+        {
+            Sound.Play("tap", SoundOn);
+            if ((sender as FrameworkElement)?.Tag is not string cab) return;
+            _arcade.Game = cab;
+            _arcadeRunning = false;
+            _arcadePayout = false;
+            _arcadePlayingAgain = false;
+            _arcade.Play();
+            HideCabinets();
+            OpenArcade();
+            ArcadeGo.Content = "START";
+            SetArcadeState(false);
+            ArcadeHint.Text = Core.MiniGame.HintOf(cab);
+            Arcade.Bind(_arcade);
+            Arcade.InvalidateVisual();
+        }
+
+        private void OnCabinetBackClick(object sender, RoutedEventArgs e)
+        {
+            Sound.Play("click", SoundOn);
+            HideCabinets();
+        }
+
+        // keep taps inside the card from closing the picker
+        private void OnCabinetCardDown(object sender, MouseButtonEventArgs e) => e.Handled = true;
+
+        private void OnCabinetLayerDown(object sender, MouseButtonEventArgs e) => HideCabinets();
 
         /// <summary>Little decorative treats are still landing while the egg hatches.</summary>
         public bool Hatching => PetCanvas.Hatching || (DateTime.Now - _hatchStarted).TotalSeconds < 4.5;
@@ -1762,22 +1858,13 @@ namespace TeluzaPets
 
         private bool _arcadePlayingAgain;
 
-        /// <summary>Steps to the next cabinet and puts it back to its opening state.</summary>
+        /// <summary>Leaves the running cabinet and goes back to the picker.</summary>
         private void OnArcadeSwapClick(object sender, RoutedEventArgs e)
         {
             Sound.Play("tap", SoundOn);
-            var games = Core.MiniGame.Games;
-            int at = Array.IndexOf(games, _arcade.Game);
-            _arcade.Game = games[(at + 1 + games.Length) % games.Length];
             _arcadeRunning = false;
-            _arcadePayout = false;
             _arcadePlayingAgain = false;
-            _arcade.Play();
-            SetArcadeState(false);
-            ArcadeGo.Content = "START";
-            ArcadeHint.Text = Core.MiniGame.HintOf(_arcade.Game);
-            Arcade.Bind(_arcade);
-            Arcade.InvalidateVisual();
+            ShowCabinets();
         }
 
         private void OnArcadeGoClick(object sender, RoutedEventArgs e)
@@ -1925,7 +2012,8 @@ namespace TeluzaPets
         {
             if (Pet.IsEgg) { PetCanvas.ShowMessage("It's an egg\u2026 no hands yet.", 3); return; }
             if (Pet.Asleep) { PetCanvas.ShowMessage("Shh \u2014 sleeping.", 2.5); return; }
-            OpenArcade();
+            if (_gateOpen || Hatching) return;
+            ShowCabinets();
             if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
         }
 
@@ -2574,6 +2662,9 @@ namespace TeluzaPets
                 if (item.Kind == ItemKind.Food)
                 {
                     Pet.Fullness = 20; Pet.Joy = 20; Pet.Energy = 20; Pet.Health = 80;
+                    // the raffle spins a random prize into the bag earlier in the sweep, so
+                    // start each food from a known count instead of whatever it happened to win
+                    Pet.Inventory.Remove(item.Id);
                     BuyItem(item);
                     int have = Pet.Inventory.GetValueOrDefault(item.Id);
                     double f0 = Pet.Fullness;
@@ -2871,6 +2962,37 @@ namespace TeluzaPets
                 catch { }
 
                 CaptureTo(_shotPath);
+
+                if (_shotCabinets)
+                {
+                    // tile clicks only make sense from the pet screen, not the front door
+                    if (_gateOpen) { ShowMainMenu(); await Task.Delay(200); StartFromMenu(); await Task.Delay(2600); }
+                    for (int w = 0; w < 40 && Hatching; w++) await Task.Delay(250);
+                    string cdir = Path.GetDirectoryName(_shotPath) ?? ".";
+                    string cbase = Path.GetFileNameWithoutExtension(_shotPath);
+                    ShowCabinets();
+                    await Task.Delay(450);
+                    CaptureTo(Path.Combine(cdir, cbase + "-cabinets.png"));
+
+                    // every tile has to actually open its own cabinet
+                    foreach (string cab in Core.MiniGame.Games)
+                    {
+                        var tile = CabinetItems.Children.OfType<Button>()
+                            .FirstOrDefault(b => (b.Tag as string) == cab);
+                        bool opens = tile != null;
+                        if (opens)
+                        {
+                            ShowCabinets();
+                            await Task.Delay(60);
+                            OnCabinetClick(tile!, new RoutedEventArgs());
+                            await Task.Delay(120);
+                            opens = _arcade.Game == cab && ArcadePanel.Visibility == Visibility.Visible;
+                        }
+                        SaveManager.Log("CAB " + cab + " opens=" + opens);
+                        ArcadePanel.Visibility = Visibility.Collapsed;
+                    }
+                    HideCabinets();
+                }
 
                 if (_shotMenu)
                 {

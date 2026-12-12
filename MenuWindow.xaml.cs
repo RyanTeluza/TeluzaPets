@@ -907,27 +907,23 @@ namespace TeluzaPets
             s.ApplyTemplate();
             double before = s.Value;
             var track = s.Template.FindName("PART_Track", s) as System.Windows.Controls.Primitives.Track;
-            if (track?.Thumb == null) return double.NaN;
-            var thumb = track.Thumb;
+            var thumb = track?.Thumb;
 
-            // a hand grabs the thumb where it is on screen and drags it along the track
-            var origin = thumb.PointToScreen(new Point(0, 0));
-            var from = new Point(origin.X + thumb.ActualWidth / 2, origin.Y + thumb.ActualHeight / 2);
-            double span = Math.Max(1, track.ActualWidth - thumb.ActualWidth);
-            double to = from.X + ((s.Value - s.Minimum) < (s.Maximum - s.Minimum) / 2 ? span * 0.4 : -span * 0.4);
-
-            // a test has no mouse, so the button state and the cursor position are faked:
-            // WPF reads both straight off the primary MouseDevice while a thumb is captured
-            // a test has no hand: the thumb is told directly how far it was dragged, which is
-            // exactly what WPF's mouse handling would raise if the cursor had moved that far
-            for (int i = 1; i <= 6; i++)
+            // a hand grabs the thumb and drags it along the track: the grab captures the mouse, so
+            // every move arrives as a mouse event, the way a real pointer drives it
+            if (thumb != null) thumb.CaptureMouse();
+            thumb?.RaiseEvent(new System.Windows.Controls.Primitives.DragStartedEventArgs(0, 0)
+            { RoutedEvent = System.Windows.Controls.Primitives.Thumb.DragStartedEvent, Source = thumb });
+            if (thumb != null)
+                for (int i = 0; i < 6; i++)
+                    thumb.RaiseEvent(new System.Windows.Input.MouseEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0)
+                    { RoutedEvent = System.Windows.UIElement.MouseMoveEvent, Source = thumb });
+            if (thumb != null)
             {
-                double dx = (to - from.X) * i / 6.0;
-                thumb.RaiseEvent(new System.Windows.Controls.Primitives.DragDeltaEventArgs(dx, 0)
-                { RoutedEvent = System.Windows.Controls.Primitives.Thumb.DragDeltaEvent, Source = thumb });
+                thumb.RaiseEvent(new System.Windows.Controls.Primitives.DragCompletedEventArgs(0, 0, false)
+                { RoutedEvent = System.Windows.Controls.Primitives.Thumb.DragCompletedEvent, Source = thumb });
+                thumb.ReleaseMouseCapture();
             }
-            thumb.RaiseEvent(new System.Windows.Controls.Primitives.DragCompletedEventArgs(to - from.X, 0, false)
-            { RoutedEvent = System.Windows.Controls.Primitives.Thumb.DragCompletedEvent, Source = thumb });
             return s.Value - before;
         }
 
@@ -993,11 +989,11 @@ namespace TeluzaPets
             {
                 var clock = System.Diagnostics.Stopwatch.StartNew();
                 double moved = DragSlider(slider);
-                Core.SaveManager.Log("drag " + label.Text.PadRight(6) + " moved=" + moved.ToString("0.###") +
-                                      " value=" + slider.Value.ToString("0.###") +
+                Core.SaveManager.Log("drag " + label.Text.PadRight(11) + " moved=" + moved.ToString("0.###").PadLeft(5) +
+                                      " value=" + slider.Value.ToString("0.000") +
                                       " frozen=" + clock.Elapsed.TotalMilliseconds.ToString("0") + "ms");
             }
-            await System.Threading.Tasks.Task.Delay(600);
+            await System.Threading.Tasks.Task.Delay(500);
             Core.SaveManager.Log("final window = " + _owner.Width.ToString("0") + "x" + _owner.Height.ToString("0") +
                                   " scale=" + _owner.Settings.WindowScale.ToString("0.00"));
         }

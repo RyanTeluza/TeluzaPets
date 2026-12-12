@@ -59,6 +59,9 @@ namespace TeluzaPets.Core
 
         private static readonly Dictionary<string, byte[]> Cache = new();
 
+        /// <summary>How much audio the cache is holding, so it is bounded by weight and not by count.</summary>
+        private static long CacheSamples;
+
         /// <summary>The buffer PlaySound is using right now. Held here so it can never be collected.</summary>
         private static byte[]? _playing;
 
@@ -256,6 +259,9 @@ namespace TeluzaPets.Core
 
         public static bool MusicPlaying { get; private set; }
 
+        private static Mix? _lastMix;
+        private static double _lastLevel = -1;
+
         /// <summary>The loudest raw sample of a rendered buffer, so its volume can be changed in place.</summary>
         private static readonly Dictionary<string, double> Peaks = new();
 
@@ -267,7 +273,13 @@ namespace TeluzaPets.Core
         {
             if (!MusicPlaying || _musicWav == null || _musicRaw == null) return false;
             if (!Peaks.TryGetValue(_liveKey, out var peak)) return false;
-            double gain = peak > 0 ? SoundsReal / peak * Math.Clamp(musicLevel * 0.7, 0, 1) : 0;
+            // the mix this level came from last time, so an effects-only change does not rescale
+            var wanted = Math.Clamp(musicLevel * 0.7, 0, 1);
+            if (_lastMix != null && _lastMix.EffectsVolume == _mix.EffectsVolume && _lastMix.Effects == _mix.Effects &&
+                Math.Abs(wanted - _lastLevel) < 0.0005) { _lastMix = _mix.Clone(); return true; }
+            _lastMix = _mix.Clone();
+            _lastLevel = wanted;
+            double gain = peak > 0 ? SoundsReal / peak * wanted : 0;
             for (int i = 0; i < _musicRaw.Length; i++)
             {
                 short v = (short)Math.Clamp(_musicRaw[i] * gain, short.MinValue, short.MaxValue);
@@ -283,6 +295,15 @@ namespace TeluzaPets.Core
             return true;
         }
 
+        /// <summary>
+        /// Renders the short sounds the pet uses at one effects level, so the next time one plays the
+        /// buffer is already there. Each is a few milliseconds of sine math, done once per drag step.
+        /// </summary>
+        public static void PreRenderEffects(IEnumerable<string> ids, double level)
+        {
+            foreach (var id in ids) Wave(id, level);
+        }
+
         /// <summary>Renders a sound at the given level and keeps it, so sliders stay instant.</summary>
         public static byte[]? Wave(string id, double gain = 1.0)
         {
@@ -290,30 +311,36 @@ namespace TeluzaPets.Core
             string key = id + "#" + step;
             if (Cache.TryGetValue(key, out var cached)) return cached;
 
-            if (Cache.Count > 400) Cache.Clear();
+            // a tune is two seconds; a blip is a fraction of one, so the cap is by weight, and one
+            // slider sweep does not throw the whole set away just to re-render it on the way back
+            if (CacheSamples > 40L * 44100 * 2 * 20) { Cache.Clear(); CacheSamples = 0; }
 
             double level = step / 20.0;
             if (id == "menu-music")
             {
                 var tune = Build(FullMenuTune(), level, key);
                 Cache[key] = tune;
+                CacheSamples += tune.Length;
                 return tune;
             }
             if (id == "screen-music")
             {
                 var tune = Build(ScreenTune(), level, key);
                 Cache[key] = tune;
+                CacheSamples += tune.Length;
                 return tune;
             }
             if (id == "title-music")
             {
                 var tune = Build(TitleTune(), level, key);
                 Cache[key] = tune;
+                CacheSamples += tune.Length;
                 return tune;
             }
             if (!Notes.TryGetValue(id, out var notes)) return null;
             var built = Build(Voices(notes, !Plain.Contains(id)), level);
             Cache[key] = built;
+                CacheSamples += built.Length;
             return built;
         }
 

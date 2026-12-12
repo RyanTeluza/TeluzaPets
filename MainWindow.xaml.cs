@@ -652,6 +652,9 @@ namespace TeluzaPets
             // the level is what changed; if the tune is not running there is nothing to rescale
             if (mix.Muted || !Settings.Sound || !Sound.SetLiveVolume(mix.MusicVolume))
                 Sound.Apply(mix);
+            // the pet plays short blips from the frame loop: render the few it can reach at the new
+            // level now, so the first tap after a drag does not land inside a frame
+            Sound.PreRenderEffects(new[] { "tap", "pet", "coin", "feed", "play" }, mix.EffectsVolume);
             RefreshMuteVisual();
         }
 

@@ -21,8 +21,6 @@ namespace TeluzaPets
         private readonly DispatcherTimer _timer;
         private readonly Random _rnd = new();
 
-        private bool _loading;
-
         /// <summary>True while the settings are being rewritten from the save, not by the player.</summary>
         private int _refreshDepth;
         private bool _built;
@@ -734,7 +732,6 @@ namespace TeluzaPets
         // ------------------------------------------------------------------ settings
         private void BuildSettings()
         {
-            _loading = true;
             _toggles.Clear();
             _sliders.Clear();
             SettingsPanel.Children.Clear();
@@ -885,7 +882,6 @@ namespace TeluzaPets
             SettingsPanel.Children.Add(reset);
 
             _built = true;
-            _loading = false;
         }
 
         private void AddToggle(string label, string desc, Func<bool> get, Action<bool> onChange)
@@ -1009,7 +1005,6 @@ namespace TeluzaPets
         private void RefreshSettingsValues()
         {
             ++_refreshDepth;
-            _loading = true;
             if (_nameBox != null && !_nameBox.IsKeyboardFocusWithin) _nameBox.Text = Pet.Name;
             foreach (var (box, get) in _toggles) box.IsChecked = get();
             foreach (var (slider, label, fmt, get) in _sliders)
@@ -1017,7 +1012,6 @@ namespace TeluzaPets
                 slider.Value = Math.Clamp(get(), slider.Minimum, slider.Maximum);
                 label.Text = fmt(slider.Value);
             }
-            _loading = false;
             --_refreshDepth;
         }
 

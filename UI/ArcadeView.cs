@@ -29,9 +29,11 @@ namespace TeluzaPets.UI
             bool dodge = g.Game == "coffee";
             bool truck = g.Game == "truck";
 
+            bool bump = g.Game == "bump";
+            bool rhythm = g.Game == "rhythm";
             var bg = new LinearGradientBrush(
-                ColorUtil.Parse(sweep ? "#0B1226" : dodge ? "#2A1208" : truck ? "#2B1A08" : "#0C2418"),
-                ColorUtil.Parse(sweep ? "#050810" : dodge ? "#120704" : truck ? "#140B04" : "#071510"), 90);
+                ColorUtil.Parse(sweep ? "#0B1226" : dodge ? "#2A1208" : truck ? "#2B1A08" : bump ? "#0A1A2C" : rhythm ? "#1C0A24" : "#0C2418"),
+                ColorUtil.Parse(sweep ? "#050810" : dodge ? "#120704" : truck ? "#140B04" : bump ? "#03060F" : rhythm ? "#0A0410" : "#071510"), 90);
             bg.Freeze();
             dc.DrawRoundedRectangle(bg, null, new Rect(0, 0, w, h), 18, 18);
             double floorY = h * 0.88;
@@ -53,6 +55,22 @@ namespace TeluzaPets.UI
             {
                 DrawTruckScene(dc, g, w, h, floorY);
                 DrawTruckHud(dc, g, w, h);
+                DrawOverlay(dc, g, w, h);
+                return;
+            }
+
+            if (bump)
+            {
+                DrawBumpScene(dc, g, w, h, floorY);
+                DrawBumpHud(dc, g, w, h);
+                DrawOverlay(dc, g, w, h);
+                return;
+            }
+
+            if (rhythm)
+            {
+                DrawRhythmScene(dc, g, w, h, floorY);
+                DrawRhythmHud(dc, g, w, h);
                 DrawOverlay(dc, g, w, h);
                 return;
             }
@@ -154,6 +172,132 @@ namespace TeluzaPets.UI
             }
         }
 
+
+        // ---------------------------------------------------------------- Bumper Bounce scene
+        private static void DrawBumpScene(DrawingContext dc, Core.MiniGame g, double w, double h, double floorY)
+        {
+            double top = 12, span = floorY - top;
+
+            // the walls, each a column with one hole to thread
+            foreach (var gap in g.Gaps)
+            {
+                double x = 12 + gap.X * (w - 24);
+                if (x < -20 || x > w + 20) continue;
+                double half = Core.MiniGame.BumpPipeWidth / 2 * (w - 24);
+                double holeY = top + gap.Hole * span;
+                double holeHalf = Core.MiniGame.BumpPipeGapHalf * span;
+
+                var wall = new LinearGradientBrush(ColorUtil.Parse("#3FD6B0"), ColorUtil.Parse("#1F7F72"), 0);
+                wall.Freeze();
+
+                // upper and lower blocks, meeting the edges of the frame
+                dc.DrawRoundedRectangle(wall, null,
+                    new Rect(x - half, -10, half * 2, holeY - holeHalf + 10), 5, 5);
+                dc.DrawRoundedRectangle(wall, null,
+                    new Rect(x - half, holeY + holeHalf, half * 2, floorY - (holeY + holeHalf) + 14), 5, 5);
+
+                // the lip of each hole catches the light
+                var lip = new Pen(new SolidColorBrush(Color.FromArgb(210, 176, 255, 231)), 1.2);
+                dc.DrawLine(lip, new Point(x - half, holeY - holeHalf), new Point(x + half, holeY - holeHalf));
+                dc.DrawLine(lip, new Point(x - half, holeY + holeHalf), new Point(x + half, holeY + holeHalf));
+            }
+
+            // the pod: a little round buddy with a tail
+            double px = w * 0.5;
+            double py = top + Math.Clamp(g.PodY, 0, 1) * span;
+            var podBody = new SolidColorBrush(g.PodCrashed ? ColorUtil.Parse("#C96A5E") : ColorUtil.Parse("#FFD166"));
+            podBody.Freeze();
+            var podEdge = new Pen(new SolidColorBrush(ColorUtil.Parse("#8A5C33")), 1.2);
+            dc.DrawEllipse(podBody, podEdge, new Point(px, py), 7.5, 7.5);
+            dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(230, 30, 26, 20)), null, new Point(px + 2.4, py - 1.6), 1.5, 1.7);
+            dc.DrawGeometry(podBody, podEdge, Triangle(new Point(px - 7, py), new Point(px - 13, py - 3), new Point(px - 7, py + 4)));
+        }
+
+        private static void DrawBumpHud(DrawingContext dc, Core.MiniGame g, double w, double h)
+        {
+            DrawText(dc, "SCORE " + g.Score.ToString("00"), 9,
+                new SolidColorBrush(Color.FromArgb(210, 191, 246, 221)), new Point(10, 8));
+            DrawText(dc, "BUMPER BOUNCE", 8,
+                new SolidColorBrush(Color.FromArgb(200, 160, 246, 225)), new Point(10, h - 18));
+            DrawText(dc, "A = flap", 7,
+                new SolidColorBrush(Color.FromArgb(150, 191, 246, 221)), new Point(w - 52, h - 18));
+        }
+
+        // ---------------------------------------------------------------- Beat Drop scene
+        private static void DrawRhythmScene(DrawingContext dc, Core.MiniGame g, double w, double h, double floorY)
+        {
+            double lineY = floorY - 16;
+            double[] laneX = { w * 0.25, w * 0.5, w * 0.75 };
+
+            // the lane rails running up the runway
+            var rail = new Pen(new SolidColorBrush(Color.FromArgb(60, 214, 160, 255)), 1);
+            for (int i = 0; i < 3; i++)
+                dc.DrawLine(rail, new Point(laneX[i], 16), new Point(laneX[i], lineY));
+
+            // the hit line, glowing
+            var hitGlow = new LinearGradientBrush(
+                Color.FromArgb(0, 255, 209, 102), Color.FromArgb(190, 255, 209, 102), 90);
+            hitGlow.Freeze();
+            dc.DrawRectangle(hitGlow, null, new Rect(8, lineY - 1.5, w - 16, 3));
+
+            foreach (var n in g.Notes)
+            {
+                if (n.Hit || n.Missed) continue;
+                double ahead = n.At - g.BeatClock;
+                if (ahead > Core.MiniGame.BeatLead || ahead < -0.4) continue;
+
+                // slides down the lane toward the line; 1 at the top of the runway, 0 on the line
+                double t = Math.Clamp(ahead / Core.MiniGame.BeatLead, -0.2, 1);
+                double y = lineY - t * (lineY - 20);
+
+                var note = new SolidColorBrush(n.Lane == 0 ? ColorUtil.Parse("#FF8FB1")
+                    : n.Lane == 1 ? ColorUtil.Parse("#8BE9FD")
+                    : ColorUtil.Parse("#B9F27C"));
+                note.Freeze();
+
+                // brighter as it nears the line, so the timing is readable at a glance
+                double heat = 1 - Math.Clamp(t, 0, 1);
+                dc.DrawEllipse(new SolidColorBrush(Color.FromArgb((byte)(60 + 120 * heat), 255, 255, 255)), null,
+                    new Point(laneX[n.Lane], y), 9, 9);
+                dc.DrawEllipse(note, null, new Point(laneX[n.Lane], y), 6, 6);
+            }
+        }
+
+        private static void DrawRhythmHud(DrawingContext dc, Core.MiniGame g, double w, double h)
+        {
+            DrawText(dc, "SCORE " + g.Score.ToString("00"), 9,
+                new SolidColorBrush(Color.FromArgb(210, 224, 191, 255)), new Point(10, 8));
+            DrawText(dc, g.Combo > 1 ? "COMBO x" + g.Combo : "BEAT DROP", 8,
+                new SolidColorBrush(Color.FromArgb(200, 214, 160, 255)), new Point(10, h - 18));
+            DrawText(dc, "A B C = lanes", 7,
+                new SolidColorBrush(Color.FromArgb(150, 214, 160, 255)), new Point(w - 62, h - 18));
+
+            // the three buttons under their lanes, so it is obvious which key hits which line
+            string[] labels = { "A", "B", "C" };
+            for (int i = 0; i < 3; i++)
+            {
+                double x = w * 0.25 + i * w * 0.25;
+                var key = new SolidColorBrush(Color.FromArgb(150, 214, 160, 255));
+                key.Freeze();
+                dc.DrawRoundedRectangle(key, null, new Rect(x - 10, h * 0.855, 20, 11), 3, 3);
+                var ink = new SolidColorBrush(Color.FromArgb(235, 24, 8, 32));
+                ink.Freeze();
+                DrawText(dc, labels[i], 8, ink, new Point(x - 3, h * 0.855 + 2));
+            }
+        }
+
+        private static Geometry Triangle(Point a, Point b, Point c)
+        {
+            var geo = new StreamGeometry();
+            using (var ctx = geo.Open())
+            {
+                ctx.BeginFigure(a, true, true);
+                ctx.LineTo(b, true, false);
+                ctx.LineTo(c, true, false);
+            }
+            geo.Freeze();
+            return geo;
+        }
 
         // ---------------------------------------------------------------- Food Truck scene
         private static void DrawTruckScene(DrawingContext dc, Core.MiniGame g, double w, double h, double floorY)

@@ -1,0 +1,66 @@
+        // ---------------------------------------------------------------- Bumper Bounce
+
+        /// <summary>
+        /// Bumper Bounce: the pod falls under gravity and every tap gives it one kick upward. Walls
+        /// with a single hole scroll in from the right, and the pod has to thread them. It is the one
+        /// cabinet with no second chance - touching a wall or a wall end ends the run outright.
+        /// </summary>
+        private void UpdateBump(double dt)
+        {
+            Left -= dt;
+
+            PodVy += BumpGravity * dt;
+            PodY += PodVy * dt;
+
+            // the ceiling and the floor are solid
+            if (PodY < 0 || PodY > 1)
+            {
+                PodY = Math.Clamp(PodY, 0.03, 0.97);
+                PodCrashed = true;
+                Hearts = 0;
+                Over = true;
+                _log.Add("-crash");
+                return;
+            }
+
+            double speed = 0.30 + (1 - Left / FrameSeconds) * 0.22;
+
+            if (Gaps.Count == 0 || Gaps[Gaps.Count - 1].Centre > 0.12)
+            {
+                // the next wall follows close enough behind that the pod can still reach its hole
+                double previous = Gaps.Count > 0 ? Gaps[Gaps.Count - 1].Centre : 0.5;
+                double next = Math.Clamp(previous + (_rnd.NextDouble() - 0.5) * 0.55, 0.22, 0.78);
+                Gaps.Add(new PodGap { Centre = 1.05, Id = _nextGapId++ });
+                Gaps[Gaps.Count - 1].Scored = next; // stash the target height in Scored until it moves
+                _log.Add("gap");
+            }
+
+            foreach (var gap in Gaps)
+            {
+                gap.Centre -= dt * speed;
+            }
+            Gaps.RemoveAll(g => g.Centre < -0.15);
+
+            const double podHalf = 0.035;
+            for (int i = 0; i < Gaps.Count; i++)
+            {
+                var gap = Gaps[i];
+                bool inColumn = Math.Abs(gap.Centre - 0.5) < BumpPipeWidth / 2 + podHalf;
+                if (inColumn)
+                {
+                    // inside the wall's column: alive only if the pod is inside the hole
+                    double hole = i == 0 ? 0.5 : 0.5;
+                    _ = hole;
+                    if (Math.Abs(PodY - 0.5) > BumpPipeGap / 2 - podHalf * 0.5)
+                    {
+                        PodCrashed = true;
+                        Hearts = 0;
+                        Over = true;
+                        _log.Add("-crash");
+                        return;
+                    }
+                }
+            }
+
+            if (Left <= 0) Over = true;
+        }

@@ -172,6 +172,7 @@ namespace TeluzaPets.UI
             if (Skin == "starlight")
             {
                 DrawStarlight(dc, w, h, rim);
+                DrawEngraving(dc, w, h);
                 return;
             }
 
@@ -272,6 +273,9 @@ namespace TeluzaPets.UI
 
             dc.DrawGeometry(null, new Pen(Solid(44, 255, 255, 255), 1), Egg(w, h, 4.0, 138, 100));
             dc.DrawGeometry(null, new Pen(Solid(20, 255, 255, 255), 1), Egg(w, h, 7.0, 135, 97));
+
+            // ---- brand engraving on the top of the case
+            DrawEngraving(dc, w, h);
 
             // ---- reflections across the plastic
             dc.PushClip(rim);
@@ -690,8 +694,6 @@ namespace TeluzaPets.UI
             Crystal(dc, w * 0.845, h * 0.873, 8.5);
 
             // silkscreen: kept clear of the music switch sitting under the menu cap
-            Label(dc, "TELUZAPETS", 5.6, Color.FromArgb(120, 130, 200, 180),
-                new Point(w * 0.542, h * 0.876));
             Label(dc, "PCB-01  REV.C", 4.9, Color.FromArgb(90, 130, 200, 180),
                 new Point(w * 0.542, h * 0.889));
             Label(dc, "SN 00128", 4.9, Color.FromArgb(80, 130, 200, 180),
@@ -814,6 +816,71 @@ namespace TeluzaPets.UI
                 dc.DrawEllipse(brush, null, p, 2.0, 2.0);
                 dc.DrawEllipse(Solid(220, 8, 24, 24), null, p, 0.9, 0.9);
             }
+        }
+
+
+        /// <summary>
+        /// The model plate etched into the top of the shell. Letters are drawn one at a time with
+        /// extra tracking, because a machined engraving is spaced wider than running text, and it
+        /// is built from three passes - a lit top edge, a shadow underneath, and the frosty body -
+        /// so it reads as cut into the plastic instead of printed on it.
+        /// </summary>
+        private void DrawEngraving(DrawingContext dc, double w, double h)
+        {
+            const string text = "TP-64  HANDHELD";
+            double size = Math.Clamp(w * 0.0195, 6.8, 12.0);
+            var face = new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal,
+                FontWeights.SemiBold, FontStretches.Normal);
+            double tracking = size * 0.16;
+
+            var widths = new double[text.Length];
+            double total = 0;
+            for (int i = 0; i < text.Length; i++)
+            {
+                var m = new FormattedText(text[i].ToString(), CultureInfo.InvariantCulture,
+                    FlowDirection.LeftToRight, face, size, Brushes.White, _pixelsPerDip);
+                widths[i] = m.WidthIncludingTrailingWhitespace;
+                total += widths[i];
+            }
+            total += tracking * (text.Length - 1);
+
+            // a hairline rule either side, the way a device brand is usually framed
+            double rule = Math.Clamp(size * 1.25, 6, 18);
+            double gap = size * 1.4;
+            // sits under the top screws, in the clear plastic band above the screen
+            double lineY = h * 0.0415;
+            var ruleBrush = new SolidColorBrush(Color.FromArgb(105, 226, 246, 244));
+            ruleBrush.Freeze();
+            var rulePen = new Pen(ruleBrush, 0.9);
+            double left = w * 0.5 - total / 2;
+            double right = left + total;
+            dc.DrawLine(rulePen, new Point(left - gap - rule, lineY), new Point(left - gap, lineY));
+            dc.DrawLine(rulePen, new Point(right + gap, lineY), new Point(right + gap + rule, lineY));
+
+            var body = new SolidColorBrush(Color.FromArgb(158, 232, 250, 248));
+            var shade = new SolidColorBrush(Color.FromArgb(74, 0, 14, 16));
+            var lit = new SolidColorBrush(Color.FromArgb(92, 255, 255, 255));
+            body.Freeze(); shade.Freeze(); lit.Freeze();
+
+            var sample = new FormattedText("T", CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+                face, size, Brushes.White, _pixelsPerDip);
+            double centerY = lineY + size * 0.34;
+
+            void Pass(Brush brush, double dy)
+            {
+                double x = left;
+                for (int i = 0; i < text.Length; i++)
+                {
+                    var ft = new FormattedText(text[i].ToString(), CultureInfo.InvariantCulture,
+                        FlowDirection.LeftToRight, face, size, brush, _pixelsPerDip);
+                    dc.DrawText(ft, new Point(x, centerY - sample.Height / 2 + dy));
+                    x += widths[i] + tracking;
+                }
+            }
+
+            Pass(lit, -0.75);
+            Pass(shade, 0.85);
+            Pass(body, 0);
         }
 
         private void Label(DrawingContext dc, string text, double size, Color color, Point at)

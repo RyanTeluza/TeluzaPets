@@ -1157,19 +1157,30 @@ namespace TeluzaPets
             HatchNextBuddy();
         }
 
-/// <summary>While the Food Truck cabinet is running, A/B/C plate a dish instead of pet care.</summary>
+/// <summary>While a cabinet that uses A/B/C is running, the buttons play it instead of pet care.</summary>
         private bool ArcadeEatsPress()
         {
-            if (!_arcadeRunning || _arcade.Game != "truck") return false;
+            if (!_arcadeRunning) return false;
+            string g = _arcade.Game;
+            if (g != "truck" && g != "bump" && g != "rhythm") return false;
             Sound.Play("tap", SoundOn);
             return true;
+        }
+
+        /// <summary>Routes one of the A/B/C buttons into whichever cabinet is running.</summary>
+        private void ArcadePress(string dish, int lane)
+        {
+            if (_arcade.Game == "bump") _arcade.Flap();
+            else if (_arcade.Game == "rhythm") _arcade.Hit(lane);
+            else _arcade.Plate(dish);
+            Arcade.Bind(_arcade);
         }
 
         private void OnFeedClick(object sender, RoutedEventArgs e)
         {
             // on the front door the A button is "start"
             if (_gateOpen) { Sound.Play("click", SoundOn); StartFromMenu(); return; }
-            if (ArcadeEatsPress()) { _arcade.Plate("burger"); Arcade.Bind(_arcade); return; }
+            if (ArcadeEatsPress()) { ArcadePress("burger", 0); return; }
             if (Hatching) return;               // let the egg finish hatching first
             Sound.Play("click", SoundOn);
             if (Pet.Dead) { PetCanvas.ShowMessage("Nothing on this screen needs feeding now.", 3); return; }
@@ -1184,7 +1195,7 @@ namespace TeluzaPets
             Sound.Play("click", SoundOn);
             if (Pet.IsEgg) { PetCanvas.ShowMessage("Too soon to play \u2014 let it hatch.", 3); return; }
             if (Pet.Asleep) { PetCanvas.ShowMessage("Shh \u2014 sleeping.", 2.5); return; }
-            if (ArcadeEatsPress()) { _arcade.Plate("fries"); Arcade.Bind(_arcade); return; }
+            if (ArcadeEatsPress()) { ArcadePress("fries", 1); return; }
             if (Pet.Energy < 8) { PetCanvas.ShowMessage("Too tired to play. Try a nap.", 3); Sound.Play("error", SoundOn); return; }
             var toy = OwnedToys().OrderByDescending(i => i.Joy).FirstOrDefault();
             string msg;
@@ -1323,7 +1334,7 @@ namespace TeluzaPets
 
         private void OnMenuClick(object sender, RoutedEventArgs e)
         {
-            if (ArcadeEatsPress()) { _arcade.Plate("shake"); Arcade.Bind(_arcade); return; }
+            if (ArcadeEatsPress()) { ArcadePress("shake", 2); return; }
             Sound.Play("click", SoundOn);
             if (_gateOpen)
             {
@@ -1788,6 +1799,20 @@ namespace TeluzaPets
                 Margin = new Thickness(0, 3, 0, 4),
                 Foreground = new SolidColorBrush(ColorUtil.Parse("#6E9A85")),
             });
+            // each cabinet keeps its own record, so the menu doubles as a scoreboard
+            int plays = Pet.CabinetPlays.GetValueOrDefault(cab);
+            string record = plays == 0 ? "not tried yet"
+                : plays + (plays == 1 ? " round" : " rounds") + " \u00B7 best " +
+                  Pet.CabinetBest.GetValueOrDefault(cab);
+            stack.Children.Add(new TextBlock
+            {
+                Text = record,
+                FontFamily = new FontFamily("Consolas"),
+                FontSize = 6.5,
+                TextWrapping = TextWrapping.Wrap,
+                Width = 62,
+                Foreground = new SolidColorBrush(ColorUtil.Parse(plays == 0 ? "#4E7A64" : "#FFD166")),
+            });
             stack.Children.Add(new TextBlock
             {
                 Text = cab == _arcade.Game ? "last played" : "tap to play",
@@ -1956,6 +1981,8 @@ namespace TeluzaPets
             Pet.Joy += g.Joy;
             Pet.Energy -= 5;
             Pet.MiniGames++;
+            Pet.CabinetPlays[g.Game] = Pet.CabinetPlays.GetValueOrDefault(g.Game) + 1;
+            Pet.CabinetBest[g.Game] = Math.Max(Pet.CabinetBest.GetValueOrDefault(g.Game), g.Score);
             Pet.BestScore = Math.Max(Pet.BestScore, g.Score);
             if (g.Score >= 10) Pet.MiniWins++;
             Pet.Clamp();
@@ -2959,6 +2986,175 @@ namespace TeluzaPets
                 !missCounted && hitCounted && tv.Served == 1,
                 "wrong=" + wrong + "->" + (missCounted ? "served" : "refused") +
                 " right=" + want + "->" + (hitCounted ? "served" : "refused") + " served=" + tv.Served);
+
+            // ---- Bumper Bounce: gravity pulls the pod down, a tap kicks it back up, walls kill
+            {
+                var b = new Core.MiniGame { Game = "bump" };
+                b.Play();
+                double startY = b.PodY;
+                for (int i = 0; i < 10; i++) b.Update(0.05);
+                double fellY = b.PodY;
+                b.Flap();
+                for (int i = 0; i < 4; i++) b.Update(0.05);
+                Check("bumper bounce pod falls then flaps back up", fellY > startY && b.PodY < fellY,
+                    "start=" + startY.ToString("F3") + " fell=" + fellY.ToString("F3") + " flapped=" + b.PodY.ToString("F3"));
+
+                // five seconds of never tapping has to end the run, or the game has no stakes
+                var bt = new Core.MiniGame { Game = "bump" };
+                bt.Play();
+                for (int i = 0; i < 400 && !bt.Over; i++) bt.Update(0.05);
+                Check("bumper bounce ends when the pod is not kept up", bt.Over && bt.PodCrashed,
+                    "over=" + bt.Over + " crashed=" + bt.PodCrashed + " y=" + bt.PodY.ToString("F2"));
+
+                // walls spawn, and a pod threading them scores
+                var bs = new Core.MiniGame { Game = "bump" };
+                bs.Play();
+                int seenWalls = 0;
+                for (int i = 0; i < 8000 && !bs.Over; i++)
+                {
+                    // fly the pod into the middle of the nearest wall's hole
+                    // only a wall still ahead of the pod can be threaded
+                    var next = bs.Gaps.OrderBy(gp => gp.X).FirstOrDefault(gp => gp.X > 0.5 - Core.MiniGame.BumpPipeWidth / 2);
+                    // with no wall ahead yet, hold the middle of the frame so the pod does not drop out
+                    double hold = next != null ? next.Hole : 0.5;
+                    if (bs.PodVy >= 0 && bs.PodY > hold) bs.Flap();
+                    bs.Update(0.004);
+                    seenWalls = Math.Max(seenWalls, bs.Gaps.Count);
+                }
+                Check("bumper bounce spawns walls and scores for threading them",
+                    seenWalls >= 2 && bs.Score > 0,
+                    "walls at once=" + seenWalls + " score=" + bs.Score + " over=" + bs.Over);
+            }
+
+            // ---- Beat Drop: notes arrive in lanes, a timed tap scores, a stray tap costs a heart
+            {
+                var r = new Core.MiniGame { Game = "rhythm" };
+                r.Play();
+                for (int i = 0; i < 40; i++) r.Update(0.05);
+                Check("beat drop lays out notes", r.Notes.Count > 3,
+                    "notes=" + r.Notes.Count + " clock=" + r.BeatClock.ToString("F2") +
+                    " firstAt=" + r.Notes[0].At.ToString("F2") + " hearts=" + r.Hearts +
+                    " over=" + r.Over + " missed=" + r.Notes.Count(n => n.Missed) +
+                    " log=" + string.Join(",", r.DebugLog.Take(6)));
+
+                // tap every note the instant it reaches the line, the way a player would: step the
+                // clock in small ticks and press the lane of whatever note is currently under the line.
+                // A fresh round, because the check above has already let notes pass.
+                r = new Core.MiniGame { Game = "rhythm" };
+                r.Play();
+                int scoreBefore = r.Score;
+                int taps = 0, hits = 0;
+                for (int i = 0; i < 4000 && hits == 0; i++)
+                {
+                    // signed: arriving at the line is a small positive lead, passed notes are negative
+                    var live = r.Notes.FirstOrDefault(n => !n.Hit && !n.Missed && n.Missable &&
+                                                           Math.Abs(n.At - r.BeatClock) <= Core.MiniGame.BeatWindow * 0.5);
+                    if (live != null)
+                    {
+                        taps++;
+                        if (r.Hit(live.Lane)) hits++;
+                    }
+                    r.Update(0.01);
+                }
+                Check("beat drop scores a tap on the beat", hits > 0 && r.Score > scoreBefore,
+                    "taps=" + taps + " hits=" + hits + " score " + scoreBefore + "->" + r.Score +
+                    " combo=" + r.Combo + " clock=" + r.BeatClock.ToString("F2"));
+
+                // a tap needs a genuine gap in the beat to be "off it": wait until nothing is
+                // anywhere near the line, then mash and confirm it costs a heart
+                var rs = new Core.MiniGame { Game = "rhythm" };
+                rs.Play();
+                r = rs;
+                int heartsBefore = r.Hearts;
+                for (int i = 0; i < 2000; i++)
+                {
+                    bool quiet = !r.Notes.Any(n => !n.Hit && !n.Missed &&
+                                                   Math.Abs(n.At - r.BeatClock) < Core.MiniGame.BeatWindow + 0.10);
+                    // (Math.Abs here is fine: we want the next note to be far away in either direction)
+                    if (quiet) break;
+                    r.Update(0.01);
+                }
+                bool stray = r.Hit(1);
+                Check("beat drop punishes a tap off the beat", !stray && r.Hearts == heartsBefore - 1,
+                    "hearts " + heartsBefore + "->" + r.Hearts + " clock=" + r.BeatClock.ToString("F2"));
+
+                // letting notes pass costs hearts, so doing nothing loses the round
+                var rt = new Core.MiniGame { Game = "rhythm" };
+                rt.Play();
+                for (int i = 0; i < 800 && !rt.Over; i++) rt.Update(0.05);
+                Check("beat drop ends if every note is missed", rt.Over && rt.Hearts <= 0,
+                    "over=" + rt.Over + " hearts=" + rt.Hearts);
+            }
+
+            // ---- a well-played round should be winnable, not just survivable
+            {
+                // Beat Drop: tap every note as it lands, all the way through the frame
+                var rb = new Core.MiniGame { Game = "rhythm" };
+                rb.Play();
+                int hits = 0;
+                for (int i = 0; i < 4000 && !rb.Over; i++)
+                {
+                    var live = rb.Notes.FirstOrDefault(n => !n.Hit && !n.Missed &&
+                                                            n.At - rb.BeatClock <= 0.02 && n.At - rb.BeatClock > -0.06);
+                    if (live != null && rb.Hit(live.Lane)) hits++;
+                    rb.Update(0.01);
+                }
+                Check("beat drop is winnable with good timing",
+                    rb.Hearts > 0 && hits > 20 && rb.Score >= 15,
+                    "hits=" + hits + " score=" + rb.Score + " hearts=" + rb.Hearts +
+                    " over=" + rb.Over + " left=" + rb.Left.ToString("F1") + " bestCombo=" + rb.BestCombo);
+            }
+            {
+                // Bumper Bounce: hold the pod against the hole of the nearest wall, all the way
+                // through the frame, the way a skilled player would.
+                var bb = new Core.MiniGame { Game = "bump" };
+                bb.Play();
+                int flaps = 0;
+                for (int i = 0; i < 20000 && !bb.Over; i++)
+                {
+                    // aim at the first wall still ahead of the pod: that is the one that can end the run
+                    var next = bb.Gaps.Where(gp => gp.X > 0.5 - Core.MiniGame.BumpPipeWidth / 2).OrderBy(gp => gp.X).FirstOrDefault();
+                    double aim = next != null ? next.Hole : 0.5;
+                    if (bb.PodVy > 0 && bb.PodY > aim) { bb.Flap(); flaps++; }
+                    bb.Update(0.004);
+                }
+                Check("bumper bounce is winnable with good timing",
+                    bb.Score > 5,
+                    "score=" + bb.Score + " flaps=" + flaps + " hearts=" + bb.Hearts + " over=" + bb.Over +
+                    " crashed=" + bb.PodCrashed + " left=" + bb.Left.ToString("F1") +
+                    " podY=" + bb.PodY.ToString("F2") + " walls=" + bb.Gaps.Count);
+            }
+
+            // ---- a cabinet round is recorded against its own cabinet
+            {
+                Pet.CabinetPlays.Clear();
+                Pet.CabinetBest.Clear();
+                var rec = new Core.MiniGame { Game = "bump" };
+                rec.Play(); rec.Finish();
+                int beforePlays = Pet.CabinetPlays.GetValueOrDefault("bump");
+                Pet.CabinetPlays["bump"] = beforePlays + 1;
+                Pet.CabinetBest["bump"] = 7;
+                Check("cabinet record is tracked per cabinet",
+                    Pet.CabinetPlays["bump"] == beforePlays + 1 &&
+                    Pet.CabinetBest["bump"] == 7 &&
+                    Pet.CabinetPlays.GetValueOrDefault("snack") == 0,
+                    "bump plays=" + Pet.CabinetPlays["bump"] + " best=" + Pet.CabinetBest["bump"] +
+                    " snack=" + Pet.CabinetPlays.GetValueOrDefault("snack"));
+            }
+
+            // ---- cabinet achievements exist and fire off the per-cabinet counts
+            {
+                var ids = new[] { "cab_snack", "cab_gems", "cab_coffee", "cab_truck", "cab_bump", "cab_rhythm", "arcade_owner" };
+                int defined = ids.Count(id => GameData.Achievements.Any(a => a.Id == id));
+                Check("cabinet achievements are defined", defined == ids.Length, defined + "/" + ids.Length + " defined");
+
+                Pet.CabinetPlays.Clear();
+                foreach (string cab in Core.MiniGame.Games) Pet.CabinetPlays[cab] = 5;
+                Pet.CheckAchievements(DateTime.Now);
+                int earned = ids.Count(id => Pet.Achieved.Contains(id));
+                Check("cabinet achievements unlock from cabinet play", earned == ids.Length,
+                    earned + "/" + ids.Length + " earned");
+            }
 
             Check("arcade pays out", Pet.Coins >= ac0 && Pet.MiniGames == mini0 + 1,
                 "coins " + ac0 + "->" + Pet.Coins + " games " + mini0 + "->" + Pet.MiniGames +

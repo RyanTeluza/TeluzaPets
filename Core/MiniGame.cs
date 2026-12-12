@@ -21,6 +21,27 @@ namespace TeluzaPets.Core
         public Color Color;
     }
 
+
+    /// <summary>A wall in Bumper Bounce, scrolling left toward the pod.</summary>
+    public sealed class PodGap
+    {
+        public double X;          // 1.05 entering from the right, 0 at the pod's column
+        public double Hole;       // 0..1 down the frame, the centre of the gap to thread
+        public int Id;
+        public bool Scored;
+    }
+
+    /// <summary>A note on the Beat Drop runway.</summary>
+    public sealed class BeatNote
+    {
+        public double At;         // seconds into the round
+        public int Lane;          // 0..2, matching the A, B and C buttons
+        public bool Hit;
+        public bool Missed;
+        /// <summary>true once the note's moment has arrived, so it can start costing hearts</summary>
+        public bool Missable;
+    }
+
     /// <summary>
     /// "Snack Catch": goodies fall, the basket follows your cursor. Cake and candy are worth coins,
     /// coffee costs a heart. Ten misses in a row is fine, running out of hearts is the end.
@@ -33,7 +54,7 @@ namespace TeluzaPets.Core
         public string Game { get; set; } = "snack";
 
         /// <summary>The cabinets, in the order the machine cycles through them.</summary>
-        public static readonly string[] Games = { "snack", "gems", "coffee", "truck" };
+        public static readonly string[] Games = { "snack", "gems", "coffee", "truck", "bump", "rhythm" };
 
         /// <summary>The name shown on the cabinet marquee.</summary>
         public static string TitleOf(string game) => game switch
@@ -41,6 +62,8 @@ namespace TeluzaPets.Core
             "gems" => "STAR SWEEP",
             "coffee" => "COFFEE DODGE",
             "truck" => "FOOD TRUCK",
+            "bump" => "BUMPER BOUNCE",
+            "rhythm" => "BEAT DROP",
             _ => "SNACK CATCH"
         };
 
@@ -50,6 +73,8 @@ namespace TeluzaPets.Core
             "gems" => "sweep up every star: they all count",
             "coffee" => "keep clear of the cups, they bite",
             "truck" => "serve the order before the patience runs out",
+            "bump" => "keep the pod bouncing, never let it drop",
+            "rhythm" => "hit the lane on the beat, not off it",
             _ => "move to catch the treats"
         };
 
@@ -63,6 +88,8 @@ namespace TeluzaPets.Core
         {
             "gems" => Over && Score >= 30,
             "coffee" => Over && Hearts > 0,
+            "bump" => Over && Hearts > 0,
+            "rhythm" => Over && Hearts > 0 && Score >= 15,
             _ => Over && Score >= 25
         };
 
@@ -71,13 +98,52 @@ namespace TeluzaPets.Core
             "gems" => Score + (Perfect ? 12 : 0),
             "coffee" => 8 + (Perfect ? 10 : 0),
             "truck" => Score * 2 + (Perfect ? 14 : 0),
+            "bump" => Score + (Perfect ? 12 : 0),
+            "rhythm" => Score + (Perfect ? 15 : 0),
             _ => Score + (Perfect ? 9 : 0)
         };
 
         public int Joy => 6 + Score * (Game == "truck" ? 1 : 2) + (Perfect ? 8 : 0);
 
+        // ---------------------------------------------------------------- Bumper Bounce
+        public const double BumpGravity = 2.60;
+        public const double BumpFlap = 0.72;
+        public const double BumpPipeWidth = 0.16;
+        private const double BumpPipeGap = 0.40;
+
+        /// <summary>Half the height of the hole the pod threads, as the rules see it.</summary>
+        public const double BumpPipeGapHalf = BumpPipeGap / 2;
+
+        /// <summary>
+        /// Distance between walls in frame units. The pod's column is BumpPipeWidth plus its own
+        /// width, so anything tighter would force it to thread two holes at once.
+        /// </summary>
+        public const double BumpWallSpacing = 0.42;
+
+        /// <summary>Bumper Bounce: where the pod is (0 top .. 1 floor) and how fast it is going.</summary>
+        public double PodY { get; private set; } = 0.42;
+        public double PodVy { get; private set; }
+        public bool PodCrashed { get; private set; }
+        public List<PodGap> Gaps { get; } = new();
+        private int _nextGapId;
+
+        // ---------------------------------------------------------------- Beat Drop
+        /// <summary>How long before a note reaches the line that it is drawn, and how loose the window is.</summary>
+        public const double BeatLead = 2.2;
+        public const double BeatWindow = 0.22;
+
+        public List<BeatNote> Notes { get; } = new();
+        public double BeatClock { get; private set; }
+        public int Combo { get; private set; }
+        public int BestCombo { get; private set; }
+        private double _nextNote;
+
         private readonly Random _rnd = new();
         private readonly List<string> _log = new();
+
+        /// <summary>Recent gameplay events, used by the sweep to see what a round actually did.</summary>
+        public IReadOnlyList<string> DebugLog => _log;
+
         private double _spawn;
 
         public void Update(double dt)
@@ -88,6 +154,8 @@ namespace TeluzaPets.Core
             if (Game == "gems") { UpdateGems(dt); return; }
             if (Game == "coffee") { UpdateCoffee(dt); return; }
             if (Game == "truck") { UpdateTruck(dt); return; }
+            if (Game == "bump") { UpdateBump(dt); return; }
+            if (Game == "rhythm") { UpdateRhythm(dt); return; }
             Left -= dt;
             _spawn -= dt;
 
@@ -345,6 +413,170 @@ namespace TeluzaPets.Core
             _spawn = 0.2;
             Basket = 0.5;
             _log.Clear();
+
+            // Bumper Bounce starts from rest in the middle of the screen
+            PodY = 0.5;
+            PodVy = 0;
+            PodCrashed = false;
+            Gaps.Clear();
+
+            // Beat Drop starts a fresh song, so a replay is a new arrangement
+            Notes.Clear();
+            BeatClock = 0;
+            _nextNote = 0;
+            Combo = 0;
+            BestCombo = 0;
+        }
+        private void UpdateBump(double dt)
+        {
+            Left -= dt;
+
+            PodVy += BumpGravity * dt;
+            PodY += PodVy * dt;
+
+            // the ceiling and the floor are solid
+            if (PodY < 0 || PodY > 1)
+            {
+                _log.Add(PodY < 0 ? "-ceiling" : "-floor");
+                PodY = Math.Clamp(PodY, 0.03, 0.97);
+                PodCrashed = true;
+                Hearts = 0;
+                Over = true;
+                return;
+            }
+
+            double speed = 0.34 + (1 - Left / FrameSeconds) * 0.24;
+
+            // the round opens with a beat of empty sky, so the first wall is never a blind jump
+            if ((Gaps.Count > 0 || Left < FrameSeconds - 0.9) &&
+                // far enough behind that the pod clears one wall before the next reaches it
+                (Gaps.Count == 0 || Gaps[Gaps.Count - 1].X < 1.06 - BumpWallSpacing))
+            {
+                // the next wall follows close enough behind that the pod can still reach its hole
+                double previous = Gaps.Count > 0 ? Gaps[Gaps.Count - 1].Hole : 0.5;
+                Gaps.Add(new PodGap
+                {
+                    X = 1.06,
+                    // holes never jump further than the pod can climb or fall between walls
+                    Hole = Math.Clamp(previous + (_rnd.NextDouble() - 0.5) * 0.34, 0.20, 0.80),
+                    Id = _nextGapId++
+                });
+                _log.Add("gap");
+            }
+
+            foreach (var gap in Gaps) gap.X -= dt * speed;
+            Gaps.RemoveAll(g => g.X < -0.15);
+
+            const double podHalf = 0.035;
+            foreach (var gap in Gaps)
+            {
+                bool inColumn = Math.Abs(gap.X - 0.5) < BumpPipeWidth / 2 + podHalf;
+                if (inColumn)
+                {
+                    // inside the wall's column: alive only if the pod is inside that wall's hole
+                    if (Math.Abs(PodY - gap.Hole) > BumpPipeGapHalf - podHalf * 0.9)
+                    {
+                        PodCrashed = true;
+                        Hearts = 0;
+                        Over = true;
+                        _log.Add("-crash");
+                        return;
+                    }
+                }
+                else if (!gap.Scored && gap.X < 0.5 - BumpPipeWidth / 2 - podHalf)
+                {
+                    // threaded cleanly
+                    gap.Scored = true;
+                    Score++;
+                    _log.Add("+1");
+                }
+            }
+
+            if (Left <= 0) Over = true;
+        }
+
+        /// <summary>Bumper Bounce's only control: one press, one kick upward.</summary>
+        public bool Flap()
+        {
+            if (Over || PodCrashed) return false;
+            PodVy = -BumpFlap;
+            _log.Add("flap");
+            return true;
+        }
+
+        // ---------------------------------------------------------------- Beat Drop
+
+        /// <summary>
+        /// Beat Drop: notes ride a runway toward the hit line and each one belongs to a lane, which is
+        /// one of the A/B/C buttons. A note that reaches the line unhit, or a tap with nothing there,
+        /// both cost a heart, so the only way through is to keep time rather than mash.
+        /// </summary>
+        private void UpdateRhythm(double dt)
+        {
+            Left -= dt;
+            BeatClock += dt;
+
+            // the song is laid out ahead of time so the runway can draw what is coming. Note that
+            // At is an absolute time from the start of the round, which is what the runway and Hit()
+            // both compare against.
+            while (_nextNote < FrameSeconds - 0.8 && Notes.Count < 24)
+            {
+                _nextNote += 0.52 + _rnd.NextDouble() * 0.22;
+                Notes.Add(new BeatNote { At = _nextNote, Lane = _rnd.Next(0, 3) });
+            }
+
+            foreach (var n in Notes)
+            {
+                if (n.Hit || n.Missed) continue;
+                // A note becomes missable only once its own moment has arrived and its window has
+                // closed. The whole song is laid out up front, so testing "clock > note time" alone
+                // would fail every future note in the very first frame of the round.
+                if (!n.Missable && BeatClock >= n.At) n.Missable = true;
+                if (n.Missable && BeatClock > n.At + BeatWindow)
+                {
+                    n.Missed = true;
+                    Combo = 0;
+                    Hearts--;
+                    _log.Add("-late");
+                    if (Hearts <= 0) { Over = true; break; }
+                }
+            }
+
+            if (Left <= 0) Over = true;
+        }
+
+        /// <summary>Beat Drop's control: hit lane 0, 1 or 2, matching A, B and C on the case.</summary>
+        public bool Hit(int lane)
+        {
+            if (Over) return false;
+
+            BeatNote? best = null;
+            double bestDelta = double.MaxValue;
+            foreach (var n in Notes)
+            {
+                if (n.Hit || n.Missed || n.Lane != lane) continue;
+                double delta = Math.Abs(n.At - BeatClock);
+                if (delta < bestDelta) { bestDelta = delta; best = n; }
+            }
+
+            if (best == null || bestDelta > BeatWindow)
+            {
+                // a tap with nothing under it still costs a heart, so mashing is not a strategy
+                Combo = 0;
+                Hearts--;
+                _log.Add("-early");
+                if (Hearts <= 0) Over = true;
+                return false;
+            }
+
+            best.Hit = true;
+            Combo++;
+            BestCombo = Math.Max(BestCombo, Combo);
+            // a long streak is worth more, capped so one clean verse cannot carry the whole round
+            int gain = 1 + Math.Min(Combo / 8, 2);
+            Score += gain;
+            _log.Add("+" + gain);
+            return true;
         }
     }
 }

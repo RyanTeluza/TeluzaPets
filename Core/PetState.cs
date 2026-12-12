@@ -47,6 +47,10 @@ namespace TeluzaPets.Core
         public int MiniGames { get; set; }
         public int MiniWins { get; set; }
         public int BestScore { get; set; }
+        /// <summary>rounds finished in each cabinet, keyed by Game id, so each one is tracked apart</summary>
+        public Dictionary<string, int> CabinetPlays { get; set; } = new();
+        /// <summary>best score reached in each cabinet</summary>
+        public Dictionary<string, int> CabinetBest { get; set; } = new();
         public int TotalCoinsEarned { get; set; }
 
         // ---- working life
@@ -356,6 +360,15 @@ namespace TeluzaPets.Core
             Try("streak20", Math.Max(Streak, BestStreak) >= 20);
             Try("gamer", MiniGames >= 10);
             Try("highscore", BestScore >= 25);
+
+            // each cabinet pays for learning it, and one pays for playing every one of them
+            Try("cab_snack", CabinetPlays.GetValueOrDefault("snack") >= 5);
+            Try("cab_gems", CabinetPlays.GetValueOrDefault("gems") >= 5);
+            Try("cab_coffee", CabinetPlays.GetValueOrDefault("coffee") >= 5);
+            Try("cab_truck", CabinetPlays.GetValueOrDefault("truck") >= 5);
+            Try("cab_bump", CabinetPlays.GetValueOrDefault("bump") >= 5);
+            Try("cab_rhythm", CabinetPlays.GetValueOrDefault("rhythm") >= 5);
+            Try("arcade_owner", MiniGame.Games.All(id => CabinetPlays.GetValueOrDefault(id) >= 1));
             Try("variants", TriedVariants.Count >= 4);
             Try("catalog", RaisedSpecies.Count >= 3);
             Try("decorator", OwnedRooms.Count >= 1);

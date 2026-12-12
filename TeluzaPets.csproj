@@ -8,12 +8,13 @@
     <LangVersion>10.0</LangVersion>
     <AssemblyName>TeluzaPets</AssemblyName>
     <RootNamespace>TeluzaPets</RootNamespace>
-    <Version>1.4.9</Version>
+    <Version>1.5.0</Version>
     <Product>Teluza Pets</Product>
     <Company>Teluza</Company>
     <Copyright>Teluza</Copyright>
     <AssemblyTitle>Teluza Pets desktop companion</AssemblyTitle>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>docs\TeluzaPets.ico</ApplicationIcon>
     <NoWarn>$(NoWarn);WFAC010</NoWarn>
   </PropertyGroup>
   <ItemGroup>

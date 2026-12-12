@@ -171,7 +171,8 @@ namespace TeluzaPets
         /// <summary>Fresh egg ready to be rolled once the player presses play.</summary>
         public void RollEggAtGate()
         {
-            var (species, variant) = RollStartingBuddy();
+            // a dev shot may pin the species; a real run always rolls the surprise
+            (string species, string variant) = _demoSpecies != null ? (_demoSpecies, "normal") : RollStartingBuddy();
             var fresh = new PetState
             {
                 Name = SuggestName(species),

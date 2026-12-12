@@ -41,6 +41,8 @@ namespace TeluzaPets.UI
         /// <summary>none | spots | stars | stripes | patch</summary>
         private string _pattern = "none";
         private Color _bodyReal = Color.FromRgb(143, 227, 196);
+        /// <summary>How thick the pet's dark outlines are, in pixels, for the size it is drawn at.</summary>
+        private double _outline = 1;
         private LinearGradientBrush _bodyGrad = new();
         private LinearGradientBrush _bgDay = new(), _bgNight = new();
 
@@ -974,6 +976,7 @@ namespace TeluzaPets.UI
         {
             double s = PetSize(w, h);
             if (s < 4) return;
+            _outline = Math.Max(1, s * 0.014);
 
             double cx = w / 2;
             double bob;
@@ -1001,16 +1004,39 @@ namespace TeluzaPets.UI
 
             if (_species.Ears == "dragon")
             {
-                int arcs = 4 + (int)Math.Round(Math.Clamp((StageStep - 1) / 1.0, 0, 1) * 2);
-                DrawWings(dc, cx, cy, s, arcs);
+                // spread wings behind the body, and the cheek fins that make the silhouette read as a
+                // dragon rather than a cat with nubs
+                double grown = Math.Clamp((StageStep - 1) / 1.0, 0, 1);
+                DrawWings(dc, cx, cy, s, 3 + (int)Math.Round(grown * 2));
             }
             DrawTail(dc, cx, cy, s);
             DrawEars(dc, cx, cy, s);
             DrawFeet(dc, cx, cy, s);
 
-            var bodyEllipse = new EllipseGeometry(new Point(cx, cy), s * 0.78, s * 0.73);
-            dc.DrawGeometry(_bodyGrad, new Pen(_accent, Math.Max(1, s * 0.012)), bodyEllipse);
+            // a dragon is not a ball: its head narrows into a long muzzle, drawn as part of the body so
+            // the outline is continuous, and the cheek fins sit on top of it
+            double grow = Math.Clamp((StageStep - 1) / 1.0, 0, 1);
+            var bodyEdge = new Pen(_accent, Math.Max(1, s * 0.012));
+            if (_species.Ears == "dragon")
+            {
+                var (hull, hullEdge) = DragonOutline(dc, cx, cy, s, grow, bodyEdge);
+                dc.DrawGeometry(_bodyGrad, hullEdge, hull);
+            }
+            else
+            {
+                var bodyEllipse = new EllipseGeometry(new Point(cx, cy), s * 0.78, s * 0.73);
+                dc.DrawGeometry(_bodyGrad, bodyEdge, bodyEllipse);
+            }
             DrawPattern(dc, cx, cy, s);
+
+            if (_species.Ears == "dragon")
+            {
+                var film = ColorUtil.WithAlpha(ColorUtil.Parse(_species.Accent, Colors.Teal), 210);
+                var ribPen = new Pen(ColorUtil.WithAlpha(ColorUtil.Shade(_bodyReal, -0.30), 170), Math.Max(1, s * 0.012));
+                var finEdge = new Pen(_dark, Math.Max(1, s * 0.014));
+                for (int side = -1; side <= 1; side += 2)
+                    DragonArt.Fin(dc, cx, cy, s, side, film, finEdge, ribPen);
+            }
 
             DrawArms(dc, cx, cy, s);
 
@@ -1042,6 +1068,49 @@ namespace TeluzaPets.UI
             }
 
             _ = bodyColor;
+        }
+
+        /// <summary>
+        /// A dragon's head and muzzle as one outline: a round head whose lower half swells out into a
+        /// long snout, so the silhouette is a dragon's and not a circle with a blob stuck on it. The
+        /// muzzle grows longer and more angular as the pet does.
+        /// </summary>
+        private (StreamGeometry Hull, Pen Edge) DragonOutline(DrawingContext dc, double cx, double cy, double s,
+                                                               double k, Pen bodyEdge)
+        {
+            double halfW = s * (0.78 + 0.02 * k);
+            double halfH = s * 0.73;
+            double snoutW = s * (0.44 + 0.07 * k);
+            double snoutDrop = s * (0.48 + 0.12 * k);
+
+            var hull = new StreamGeometry();
+            using (var c = hull.Open())
+            {
+                // start at the left cheek, sweep over the top of the head, down the right cheek
+                c.BeginFigure(new Point(cx - halfW, cy + s * 0.10), true, true);
+                c.ArcTo(new Point(cx, cy - halfH), new Size(halfW, halfH), 0, false,
+                         SweepDirection.Counterclockwise, true, false);
+                c.ArcTo(new Point(cx + halfW, cy + s * 0.10), new Size(halfW, halfH), 0, false,
+                         SweepDirection.Counterclockwise, true, false);
+                // right jaw sweeps out and down into the muzzle
+                c.QuadraticBezierTo(new Point(cx + snoutW * 1.18, cy + s * 0.34),
+                                     new Point(cx + snoutW, cy + snoutDrop * 0.78), true, false);
+                // round the nose, and a soft chin tucked under it
+                c.ArcTo(new Point(cx - snoutW, cy + snoutDrop * 0.78),
+                         new Size(snoutW, s * 0.30), 0, false, SweepDirection.Counterclockwise, true, false);
+                c.QuadraticBezierTo(new Point(cx, cy + snoutDrop + s * 0.10),
+                                     new Point(cx - snoutW, cy + snoutDrop * 0.78), true, false);
+                // left jaw back up to the cheek
+                c.QuadraticBezierTo(new Point(cx - snoutW * 1.18, cy + s * 0.34),
+                                     new Point(cx - halfW, cy + s * 0.10), true, false);
+            }
+            hull.Freeze();
+
+            // the same outline, as the stroke: a pen made from the geometry traces its border exactly
+            var edge = bodyEdge.Clone();
+            edge.Brush = bodyEdge.Brush;
+            edge.Thickness = bodyEdge.Thickness;
+            return (hull, new Pen(edge.Brush, edge.Thickness));
         }
 
         /// <summary>The colourway's markings, clipped to the body so nothing pokes out at the edges.</summary>
@@ -1134,6 +1203,45 @@ namespace TeluzaPets.UI
                     }, g);
                     break;
                 }
+                case "thin" when _species.Ears == "dragon":
+                {
+                    // a dragon's tail: layered plates, a creamy spike on the end, and a ring of soft
+                    // scales where it leaves the body
+                    var g = new StreamGeometry();
+                    using (var c = g.Open())
+                    {
+                        c.BeginFigure(new Point(cx + s * 0.60, cy + s * 0.42), false, false);
+                        c.BezierTo(
+                            new Point(cx + s * 0.98, cy + s * 0.44),
+                            new Point(cx + s * 0.96, cy - s * 0.02),
+                            new Point(cx + s * 1.04, cy - s * 0.16), true, false);
+                    }
+                    dc.DrawGeometry(null, new Pen(ColorUtil.WithAlpha(ColorUtil.Shade(_bodyReal, -0.18), 240),
+                        Math.Max(1.2, s * 0.075))
+                    { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, g);
+
+                    // the ring
+                    var scale = ColorUtil.WithAlpha(ColorUtil.Shade(_bodyReal, 0.28), 220);
+                    for (int i = 0; i < 2; i++)
+                        dc.DrawEllipse(scale, null, new Point(cx + s * (0.78 + i * 0.17), cy + s * 0.31 - i * 0.06),
+                            s * 0.055, s * 0.045);
+
+                    // a spade of plates, tipped with the belly's cream
+                    double flick = Math.Sin(_t * 2.6) * s * 0.03;
+                    var tip = new Point(cx + s * 1.06, cy - s * 0.22 + flick);
+                    var spade = new StreamGeometry();
+                    using (var c = spade.Open())
+                    {
+                        c.BeginFigure(new Point(tip.X - s * 0.14, tip.Y + s * 0.13), true, true);
+                        c.QuadraticBezierTo(new Point(tip.X - s * 0.02, tip.Y + s * 0.02),
+                                             new Point(tip.X + s * 0.13, tip.Y + s * 0.10), true, false);
+                        c.LineTo(new Point(tip.X + s * 0.04, tip.Y - s * 0.17), true, false);
+                        c.LineTo(new Point(tip.X - s * 0.05, tip.Y - s * 0.06), true, false);
+                    }
+                    dc.DrawGeometry(ColorUtil.WithAlpha(ColorUtil.Shade(_bodyReal, 0.20), 245),
+                        new Pen(_dark, Math.Max(1, s * 0.012)), spade);
+                    break;
+                }
                 case "thin":
                 {
                     var g = new StreamGeometry();
@@ -1187,27 +1295,81 @@ namespace TeluzaPets.UI
         private void DrawEars(DrawingContext dc, double cx, double cy, double s)
         {
             double wiggle = Math.Sin(_t * 2.7) * 3.0;
+            double border = Math.Max(1, s * 0.014);
             switch (_species.Ears)
             {
                 case "dragon":
                 {
-                    // nubs on a baby, proper little horns by the time it grows up
+                    // big swept-back horns, creamy like the belly, with a shaded ridge: unmistakably a
+                    // dragon even as a baby, and they keep growing from there
                     double k = Math.Clamp((StageStep - 1) / 1.0, 0, 1);
-                    DrawHorn(dc, cx - s * 0.30, cy - s * (0.60 + 0.10 * k), s * (0.80 + 0.55 * k), -1);
-                    DrawHorn(dc, cx + s * 0.30, cy - s * (0.60 + 0.10 * k), s * (0.80 + 0.55 * k), 1);
-                    // dorsal spikes along the top of the head: three little plates
+                    var shell = new SolidColorBrush(ColorUtil.Shade(
+                        ColorUtil.Parse(_species.Belly, Colors.White), -0.04));
+                    shell.Freeze();
+                    var shade = new SolidColorBrush(ColorUtil.Shade(
+                        ColorUtil.Parse(_species.Belly, Colors.White), -0.34));
+                    shade.Freeze();
+                    var edge = new Pen(_dark, Math.Max(1, s * 0.016));
+
+                    double rootY = cy - s * (0.48 + 0.06 * k);
+                    double reachX = s * (0.42 + 0.20 * k);
+                    double reachY = s * (0.50 + 0.34 * k);
+                    for (int side = -1; side <= 1; side += 2)
+                    {
+                        var g = new StreamGeometry();
+                        using (var c = g.Open())
+                        {
+                            double x = cx + side * s * 0.34;
+                            // wide root, up the inner edge, over a hooked tip, back down the outside
+                            c.BeginFigure(new Point(x - side * s * 0.13, rootY + s * 0.16), true, true);
+                            // the inside edge leans out early, then the tip carries on outward
+                            c.QuadraticBezierTo(new Point(x + side * s * 0.12, rootY - reachY * 0.62),
+                                                 new Point(x + side * reachX * 0.62, rootY - reachY * 0.95), true, false);
+                            // a short, rounded, slightly hooked tip
+                            c.QuadraticBezierTo(new Point(x + side * reachX * 1.02, rootY - reachY * 10 / 16),
+                                                 new Point(x + side * reachX * 0.96, rootY - reachY * 0.70), true, false);
+                            // outside edge falls away gradually to the root
+                            c.QuadraticBezierTo(new Point(x + side * reachX * 0.52, rootY - reachY * 0.18),
+                                                 new Point(x + side * s * 0.20, rootY + s * 0.16), true, false);
+                        }
+                        dc.DrawGeometry(shell, edge, g);
+
+                        // one ridge line near the root, so the horn reads as growing in rings
+                        var band = new StreamGeometry();
+                        using (var c = band.Open())
+                        {
+                            double x = cx + side * s * 0.34;
+                            c.BeginFigure(new Point(x - side * s * 0.10, rootY + s * 0.10), false, false);
+                            c.QuadraticBezierTo(new Point(x + side * s * 0.06, rootY - reachY * 0.16),
+                                                 new Point(x + side * s * 0.22, rootY + s * 0.08), true, false);
+                        }
+                        dc.DrawGeometry(null, new Pen(shade, Math.Max(1, s * 0.022))
+                        { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, band);
+
+                        // a gem set in the horn, the way the old carvings had one at each brow
+                        // set into the inner edge of the horn, where a brow stone would sit
+                        var gemCenter = new Point(cx + side * reachX * 0.34, rootY - reachY * 0.60);
+                        double gemR = s * (0.040 + 0.014 * k);
+                        dc.DrawEllipse(ColorUtil.WithAlpha(Color.FromRgb(255, 214, 120), 80), null,
+                            gemCenter, gemR * 1.8, gemR * 1.8);
+                        var gem = new RadialGradientBrush(Color.FromRgb(255, 241, 190), Color.FromRgb(226, 168, 52));
+                        gem.Freeze();
+                        dc.DrawEllipse(gem, new Pen(_dark, Math.Max(1, s * 0.009)), gemCenter, gemR, gemR * 1.08);
+                    }
+
+                    // a ridge of little plates from the horns down the crown
                     for (int i = -1; i <= 1; i++)
                     {
                         var spike = new StreamGeometry();
-                        double bx = cx + i * s * 0.16;
-                        double by = cy - s * 0.70;
+                        double bx = cx + i * s * 0.13;
+                        double by = cy - s * 0.68;
                         using (var c = spike.Open())
                         {
-                            c.BeginFigure(new Point(bx - s * 0.055, by + s * 0.05), true, true);
-                            c.LineTo(new Point(bx, by - s * (0.07 + 0.04 * k)), true, false);
-                            c.LineTo(new Point(bx + s * 0.055, by + s * 0.05), true, false);
+                            c.BeginFigure(new Point(bx - s * 0.05, by + s * 0.05), true, true);
+                            c.LineTo(new Point(bx, by - s * (0.06 + 0.05 * k)), true, false);
+                            c.LineTo(new Point(bx + s * 0.05, by + s * 0.05), true, false);
                         }
-                        dc.DrawGeometry(_accent, new Pen(_dark, Math.Max(0.8, s * 0.008)), spike);
+                        dc.DrawGeometry(shade, new Pen(_dark, Math.Max(0.8, s * 0.008)), spike);
                     }
                     break;
                 }
@@ -1312,16 +1474,17 @@ namespace TeluzaPets.UI
         private void DrawWings(DrawingContext dc, double cx, double cy, double s, int arcs)
         {
             double k = Math.Clamp((StageStep - 1) / 1.0, 0, 1);
-            double shoulderX = s * 0.22;
-            double shoulderY = cy - s * 0.14;
+            double shoulderX = s * 0.26;
+            // the wings sprout from the shoulders, low enough to show behind the head
+            double shoulderY = cy + s * 0.06;
             // a baby keeps them tucked: everything scales out as it grows up
             double reach = 0.62 + 0.62 * k;
-            double lift = 0.40 + 0.40 * k;
-            double flare = 0.72 + 0.50 * k;
-            double drop = 0.14 - 0.16 * k;
+            double lift = 0.52 + 0.40 * k;
+            double flare = 0.70 + 0.50 * k;
+            double drop = 0.30 - 0.14 * k;
             double flap = _pet.Asleep ? 0.25 : 1.0;
             double beat = Math.Sin(_t * 2.6) * 4.0 * flap;
-            var skin = ColorUtil.WithAlpha(ColorUtil.Parse(_species.Accent, Colors.Teal), 235);
+            var skin = ColorUtil.WithAlpha(ColorUtil.Shade(_bodyReal, 0.40), 240);
             var rib = new Pen(ColorUtil.WithAlpha(ColorUtil.Shade(ColorUtil.Parse(_species.Belly, Colors.White), -0.25), 160),
                 Math.Max(1, s * 0.013));
             var edge = new Pen(_dark, Math.Max(1, s * 0.015));
@@ -1371,8 +1534,34 @@ namespace TeluzaPets.UI
 
         private void DrawFeet(DrawingContext dc, double cx, double cy, double s)
         {
-            dc.DrawEllipse(_accent, null, new Point(cx - s * 0.30, cy + s * 0.70), s * 0.21, s * 0.10);
-            dc.DrawEllipse(_accent, null, new Point(cx + s * 0.30, cy + s * 0.70), s * 0.21, s * 0.10);
+            var edge = new Pen(_dark, Math.Max(1, s * 0.012));
+            for (int side = -1; side <= 1; side += 2)
+            {
+                double fx = cx + side * s * 0.30;
+                double fy = cy + s * 0.70;
+
+                if (_species.Ears != "dragon")
+                {
+                    dc.DrawEllipse(_accent, null, new Point(fx, fy), s * 0.21, s * 0.10);
+                    continue;
+                }
+
+                // a little clawed foot: a soft pad, three toes, and a nail on each
+                dc.DrawEllipse(_accent, edge, new Point(fx, fy), s * 0.20, s * 0.10);
+                for (int toe = -1; toe <= 1; toe++)
+                {
+                    var tip = new Point(fx + toe * s * 0.10, fy + s * 0.09);
+                    dc.DrawEllipse(_accent, edge, tip, s * 0.065, s * 0.055);
+                    var nail = new StreamGeometry();
+                    using (var c = nail.Open())
+                    {
+                        c.BeginFigure(new Point(tip.X - s * 0.018, tip.Y + s * 0.035), true, true);
+                        c.LineTo(new Point(tip.X + toe * s * 0.012, tip.Y + s * 0.075), true, false);
+                        c.LineTo(new Point(tip.X + s * 0.018, tip.Y + s * 0.035), true, false);
+                    }
+                    dc.DrawGeometry(ColorUtil.WithAlpha(ColorUtil.Parse(_species.Belly, Colors.White), 240), null, nail);
+                }
+            }
         }
 
         private void DrawArms(DrawingContext dc, double cx, double cy, double s)
@@ -1413,6 +1602,21 @@ namespace TeluzaPets.UI
             }
             else
             {
+                // the eyes on the dragon are drawn below, over its mask
+                if (_species.Ears == "dragon" && StageStep < 1.4)
+                {
+                    // a soft warm mask across the eyes, so the face is two tones like a hatchling's
+                    var maskGeo = new StreamGeometry();
+                    using (var c = maskGeo.Open())
+                    {
+                        c.BeginFigure(new Point(cx - s * 0.50, cy - s * 0.20), true, true);
+                        c.QuadraticBezierTo(new Point(cx, cy - s * 0.50), new Point(cx + s * 0.50, cy - s * 0.20), true, false);
+                        c.QuadraticBezierTo(new Point(cx + s * 0.34, cy + s * 0.02), new Point(cx, cy + s * 0.06), true, false);
+                        c.QuadraticBezierTo(new Point(cx - s * 0.34, cy + s * 0.02), new Point(cx - s * 0.50, cy - s * 0.20), true, false);
+                    }
+                    var maskBrush = ColorUtil.WithAlpha(ColorUtil.Shade(ColorUtil.Parse(_species.Accent, Colors.Teal), 0.30), 95);
+                    dc.DrawGeometry(maskBrush, null, maskGeo);
+                }
                 double ry = Math.Max(0.6, eyeR * (1 - blink * 0.92));
                 dc.DrawEllipse(new SolidColorBrush(eyeBrush), null,
                     new Point(cx - eyeDX, eyeY), eyeR, ry);
@@ -1433,8 +1637,11 @@ namespace TeluzaPets.UI
                     var scale = ColorUtil.Brush(_species.Accent, Colors.Teal);
                     var lid = new Pen(new SolidColorBrush(eyeBrush), Math.Max(1.2, s * 0.017))
                     { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+                    // babies and kids keep big bright eyes: the heavy lid is a grown dragon's look
+                    bool drowsy = _pet.StageId == "teen" || _pet.StageId == "adult";
                     for (int side = -1; side <= 1; side += 2)
                     {
+                        if (!drowsy) break;
                         double ex = cx + side * eyeDX;
                         var ridge = new StreamGeometry();
                         using (var c = ridge.Open())
